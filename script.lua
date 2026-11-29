@@ -1,3 +1,4 @@
+-- BSSToolkit Enhanced Edition
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -7,9 +8,66 @@ local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local TweenService = game:GetService("TweenService")
 local VirtualUser = game:GetService("VirtualUser")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
+
+-- ===== LOADING SCREEN =====
+local loadingGui = Instance.new("ScreenGui")
+loadingGui.Name = "BSSToolkitLoading"
+loadingGui.ResetOnSpawn = false
+loadingGui.Parent = CoreGui
+
+local loadingFrame = Instance.new("Frame")
+loadingFrame.Size = UDim2.new(1, 0, 1, 0)
+loadingFrame.BackgroundColor3 = Color3.fromRGB(10, 10, 16)
+loadingFrame.BorderSizePixel = 0
+loadingFrame.Parent = loadingGui
+
+local loadingTitle = Instance.new("TextLabel")
+loadingTitle.Size = UDim2.new(0, 400, 0, 50)
+loadingTitle.Position = UDim2.new(0.5, -200, 0.4, -25)
+loadingTitle.BackgroundTransparency = 1
+loadingTitle.Text = "BSSToolkit"
+loadingTitle.TextColor3 = Color3.fromRGB(90, 170, 255)
+loadingTitle.TextScaled = true
+loadingTitle.Font = Enum.Font.GothamBlack
+loadingTitle.Parent = loadingFrame
+
+local loadingSub = Instance.new("TextLabel")
+loadingSub.Size = UDim2.new(0, 400, 0, 30)
+loadingSub.Position = UDim2.new(0.5, -200, 0.5, -15)
+loadingSub.BackgroundTransparency = 1
+loadingSub.Text = "Loading..."
+loadingSub.TextColor3 = Color3.fromRGB(140, 140, 165)
+loadingSub.TextScaled = true
+loadingSub.Font = Enum.Font.Gotham
+loadingSub.Parent = loadingFrame
+
+local loadingBar = Instance.new("Frame")
+loadingBar.Size = UDim2.new(0, 300, 0, 4)
+loadingBar.Position = UDim2.new(0.5, -150, 0.55, -2)
+loadingBar.BackgroundColor3 = Color3.fromRGB(30, 30, 44)
+loadingBar.BorderSizePixel = 0
+loadingBar.Parent = loadingFrame
+
+local loadingBarFill = Instance.new("Frame")
+loadingBarFill.Size = UDim2.new(0, 0, 1, 0)
+loadingBarFill.BackgroundColor3 = Color3.fromRGB(90, 170, 255)
+loadingBarFill.BorderSizePixel = 0
+loadingBarFill.Parent = loadingBar
+
+-- Animate loading bar
+task.spawn(function()
+    for i = 0, 100, 2 do
+        loadingBarFill.Size = UDim2.new(i / 100, 0, 1, 0)
+        task.wait(0.01)
+    end
+end)
+
+-- ===== SERVICES & CONSTANTS =====
 local camera = Workspace.CurrentCamera
 local orig_fov = camera.FieldOfView
+
 local COL_BG = Color3.fromRGB(14, 14, 20)
 local COL_PANEL = Color3.fromRGB(22, 22, 32)
 local COL_PANEL_ALT = Color3.fromRGB(30, 30, 44)
@@ -23,18 +81,22 @@ local COL_OK = Color3.fromRGB(120, 220, 160)
 local COL_BAD = Color3.fromRGB(255, 120, 130)
 local COL_DANGER = Color3.fromRGB(220, 70, 90)
 local COL_DANGER_HOVER = Color3.fromRGB(255, 90, 110)
+
 local top_conns = {}
 local hit_sound_conns = {}
+
 local function track(c)
     table.insert(top_conns, c)
     return c
 end
+
 local function tween(inst, props, time, style, dir)
     local ti = TweenInfo.new(time or 0.18, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out)
     local t = TweenService:Create(inst, ti, props)
     t:Play()
     return t
 end
+
 local function lighten(c, amt)
     amt = amt or 25
     return Color3.fromRGB(
@@ -43,23 +105,34 @@ local function lighten(c, amt)
         math.min(255, c.B * 255 + amt)
     )
 end
+
+-- ===== STATE =====
 local state = {
     esp_enabled = false, esp_box = true, esp_name = true, esp_distance = true, esp_tracers = false, esp_skeleton = false, esp_color = Color3.fromRGB(255, 80, 80), esp_team_color = false, esp_range = 500,
     fov_enabled = false, fov_value = 70, saved_spots = {}, aimbot_enabled = false, aimbot_fov = 150, aimbot_smooth = 0.35, aimbot_part = "Head", aimbot_teamcheck = true, aimbot_range = 500, aimbot_prediction = 0.05, aimbot_snap = false,
+    silent_aim = false, silent_aim_visible = true, wall_penetration = false, wall_penetration_depth = 3,
     triggerbot = false, hit_sound = false, fling_return = true, use_walkfling = false, hitbox_enabled = false, hitbox_part = "HumanoidRootPart", hitbox_look = "Box", hitbox_size = 6, hitbox_transparency = 0.5,
     object_name = "", object_esp_enabled = false, object_aimbot_enabled = false, object_box = true, object_name_lbl = true, object_range = 500, fly_enabled = false, fly_speed = 60, fly_mode = "Velocity",
     vehiclefly_enabled = false, vehicle_noclip = false, jb_fly_enabled = false, spinbot = false, spinbot_speed = 50, mask_enabled = false, mask_display = "", noclip = false, cf_speed = false, cf_speed_val = 50,
     anti_afk = false, fullbright = false, click_tp = false, anti_fling = false, float = false, swim = false, under_map = false, auto_farm = false, safe_fly = false, mm2_auto_shoot = false, mm2_auto_grab = false, grabbing_gun = false,
     rapid_fire = false, rapid_fire_delay = 0.1,
     xray_enabled = false, chams_enabled = false, rainbow_enabled = false, forcefield_enabled = false,
+    aim_lock = false, aim_lock_key = Enum.KeyCode.Q,
+    bullet_tracer = false, bullet_tracer_color = Color3.fromRGB(255, 200, 50),
+    hit_marker = false,
+    no_recoil = false,
+    aim_assist = false, aim_assist_strength = 0.3,
 }
+
 local keybinds = {
     aimbot = {input = Enum.UserInputType.Keyboard, key = Enum.KeyCode.E},
     fling = {input = Enum.UserInputType.Keyboard, key = Enum.KeyCode.F},
     hide = {input = Enum.UserInputType.Keyboard, key = Enum.KeyCode.RightShift},
     fly = {input = Enum.UserInputType.Keyboard, key = Enum.KeyCode.G},
+    aimlock = {input = Enum.UserInputType.Keyboard, key = Enum.KeyCode.Q},
 }
-local key_state = {aimbot = false, fling = false, fly = false}
+
+local key_state = {aimbot = false, fling = false, fly = false, aimlock = false}
 local fling_active = false
 local fling_target = nil
 local fling_return_cf = nil
@@ -87,10 +160,17 @@ local xray_originals = {}
 local chams_highlights = {}
 local rainbow_task = nil
 local rainbow_originals = {}
+local tracer_objs = {}
+local hitmarker_objs = {}
+local last_hit_time = 0
+
 local orig_lighting = {
     Brightness = Lighting.Brightness, ClockTime = Lighting.ClockTime, GlobalShadows = Lighting.GlobalShadows, FogEnd = Lighting.FogEnd,
 }
+
 local is_mm2 = game.PlaceId == 142823291
+
+-- Cleanup old instances
 local old = CoreGui:FindFirstChild("BSSToolkit")
 if old then old:Destroy() end
 for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -98,6 +178,8 @@ for _, obj in ipairs(Workspace:GetDescendants()) do
         obj:Destroy()
     end
 end
+
+-- Cleanup globals
 if _G._bss_fling_conn then _G._bss_fling_conn:Disconnect(); _G._bss_fling_conn = nil end
 if _G._bss_fling_weld then pcall(function() _G._bss_fling_weld:Destroy() end); _G._bss_fling_weld = nil end
 if _G._bss_fling_bav then pcall(function() _G._bss_fling_bav:Destroy() end); _G._bss_fling_bav = nil end
@@ -106,26 +188,32 @@ if _G._bss_fly_conn then _G._bss_fly_conn:Disconnect(); _G._bss_fly_conn = nil e
 if _G._bss_fly_vel then pcall(function() _G._bss_fly_vel:Destroy() end); _G._bss_fly_vel = nil end
 if _G._bss_fly_gyro then pcall(function() _G._bss_fly_gyro:Destroy() end); _G._bss_fly_gyro = nil end
 if _G._bss_aim_debug_lbl then pcall(function() _G._bss_aim_debug_lbl:Destroy() end); _G._bss_aim_debug_lbl = nil end
+
+-- ===== HELPER FUNCTIONS =====
 local function make(class, props, parent)
     local inst = Instance.new(class)
     for k, v in pairs(props or {}) do inst[k] = v end
     if parent then inst.Parent = parent end
     return inst
 end
+
 local function corner(inst, radius)
     make("UICorner", {CornerRadius = UDim.new(0, radius or 6)}, inst)
     return inst
 end
+
 local function stroke(inst, color, thickness, transparency)
     make("UIStroke", {Color = color or COL_STROKE, Thickness = thickness or 1, Transparency = transparency or 0}, inst)
     return inst
 end
+
 local function get_root(p)
     p = p or player
     local char = p.Character
     if not char then return nil end
     return char:FindFirstChild("HumanoidRootPart")
 end
+
 local function parse_cframe(text)
     text = text:gsub("^%s+", ""):gsub("%s+$", "")
     local inner = text:match("CFrame%.new%s*%((.*)%)%s*$") or text
@@ -138,10 +226,12 @@ local function parse_cframe(text)
     if #nums == 12 then return CFrame.new(table.unpack(nums)) end
     return nil
 end
+
 local function same_team(a, b)
     if not a.Team or not b.Team then return false end
     return a.Team == b.Team
 end
+
 local function player_in_game(p)
     local char = p.Character
     if not char then return false end
@@ -151,6 +241,7 @@ local function player_in_game(p)
     if hum.Health <= 0 then return false end
     return true
 end
+
 local function play_hit_sound()
     local s = Instance.new("Sound")
     s.SoundId = "rbxassetid://131094575"
@@ -159,6 +250,7 @@ local function play_hit_sound()
     s:Play()
     task.delay(1, function() s:Destroy() end)
 end
+
 local function monitor_health(p)
     if p == player then return end
     if hit_sound_conns[p] then hit_sound_conns[p]:Disconnect() end
@@ -168,6 +260,7 @@ local function monitor_health(p)
             hit_sound_conns[p] = hum.HealthChanged:Connect(function(newHealth)
                 if state.hit_sound and newHealth < hum.MaxHealth then
                     play_hit_sound()
+                    if state.hit_marker then show_hitmarker() end
                 end
             end)
         end
@@ -175,10 +268,137 @@ local function monitor_health(p)
     if p.Character then bind_char(p.Character) end
     track(p.CharacterAdded:Connect(bind_char))
 end
+
 track(Players.PlayerAdded:Connect(monitor_health))
 for _, p in ipairs(Players:GetPlayers()) do
     if p ~= player then monitor_health(p) end
 end
+
+-- ===== SILENT AIM =====
+local function cast_ray(origin, direction, range)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Blacklist
+    params.FilterDescendantsInstances = {player.Character}
+    params.IgnoreWater = true
+    local result = workspace:Raycast(origin, direction * range, params)
+    return result
+end
+
+local function can_penetrate(origin, target_pos, depth)
+    if not state.wall_penetration then return true end
+    local direction = (target_pos - origin).Unit
+    local distance = (target_pos - origin).Magnitude
+    local ray = cast_ray(origin, direction, distance)
+    if not ray then return true end
+    local hit_part = ray.Instance
+    if not hit_part then return true end
+    -- Check if it's a wall
+    if hit_part:IsA("BasePart") and not hit_part.CanCollide then return true end
+    -- Count penetration depth
+    local pen_count = 0
+    local current_origin = origin
+    for i = 1, depth do
+        local result = workspace:Raycast(current_origin, direction * 100, RaycastParams.new())
+        if result then
+            pen_count = pen_count + 1
+            current_origin = result.Position + direction * 0.1
+        else
+            break
+        end
+    end
+    return pen_count <= depth
+end
+
+local function get_silent_aim_target()
+    if not state.silent_aim then return nil end
+    local cam = camera
+    local origin = cam.CFrame.Position
+    local direction = cam.CFrame.LookVector
+    local best_target, best_angle = nil, state.aimbot_fov
+    
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= player and not (state.aimbot_teamcheck and same_team(player, p)) and player_in_game(p) then
+            local char = p.Character
+            if char then
+                local part = char:FindFirstChild(state.aimbot_part)
+                if part then
+                    local pos = part.Position
+                    local dist = (pos - origin).Magnitude
+                    if dist <= state.aimbot_range then
+                        local to_target = (pos - origin).Unit
+                        local angle = math.deg(math.acos(math.clamp(direction:Dot(to_target), -1, 1)))
+                        if angle < best_angle then
+                            -- Check wall penetration
+                            if can_penetrate(origin, pos, state.wall_penetration_depth) then
+                                best_angle = angle
+                                best_target = part
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best_target
+end
+
+-- ===== BULLET TRACERS =====
+local function show_tracer(start_pos, end_pos)
+    if not state.bullet_tracer then return end
+    local tracer = Instance.new("Part")
+    tracer.Name = "BSS_Tracer"
+    tracer.Size = Vector3.new(0.1, 0.1, (start_pos - end_pos).Magnitude)
+    tracer.CFrame = CFrame.new(start_pos, end_pos) * CFrame.new(0, 0, -(start_pos - end_pos).Magnitude / 2)
+    tracer.Anchored = true
+    tracer.CanCollide = false
+    tracer.Transparency = 0.3
+    tracer.Color = state.bullet_tracer_color
+    tracer.Material = Enum.Material.Neon
+    tracer.Parent = workspace
+    
+    task.delay(0.1, function()
+        tracer:Destroy()
+    end)
+end
+
+-- ===== HITMARKERS =====
+local function show_hitmarker()
+    if not state.hit_marker then return end
+    local marker = Instance.new("Frame")
+    marker.Size = UDim2.new(0, 20, 0, 20)
+    marker.Position = UDim2.new(0.5, -10, 0.5, -10)
+    marker.BackgroundTransparency = 1
+    marker.ZIndex = 999
+    marker.Parent = gui
+    
+    for i = 1, 4 do
+        local line = Instance.new("Frame")
+        line.Size = UDim2.new(0, 8, 0, 2)
+        line.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        line.BorderSizePixel = 0
+        line.AnchorPoint = Vector2.new(0.5, 0.5)
+        line.Rotation = 45 + (i - 1) * 90
+        line.Position = UDim2.new(0.5, 0, 0.5, 0)
+        line.Parent = marker
+    end
+    
+    task.delay(0.15, function()
+        marker:Destroy()
+    end)
+end
+
+-- ===== NO RECOIL =====
+local function apply_no_recoil()
+    if not state.no_recoil then return end
+    local char = player.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if hrp then
+        hrp.AssemblyAngularVelocity = Vector3.zero
+    end
+end
+
+-- ===== FULL CLEANUP =====
 local function full_cleanup()
     pcall(function() RunService:UnbindFromRenderStep("BSSToolkitAim") end)
     if main_render_conn then main_render_conn:Disconnect(); main_render_conn = nil end
@@ -246,8 +466,11 @@ local function full_cleanup()
     key_state.aimbot = false
     key_state.fling = false
     key_state.fly = false
+    key_state.aimlock = false
     fling_active = false
 end
+
+-- ===== GUI SETUP =====
 local gui = make("ScreenGui", {Name = "BSSToolkit", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, IgnoreGuiInset = true}, CoreGui)
 local shadow = make("Frame", {Size = UDim2.new(0, 660, 0, 560), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 3, 0.5, 5), BackgroundColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 0.55, BorderSizePixel = 0}, gui)
 corner(shadow, 12)
@@ -256,12 +479,14 @@ corner(main, 10)
 stroke(main, COL_STROKE, 1.5)
 local main_scale = make("UIScale", {Scale = 0.85}, main)
 tween(main_scale, {Scale = 1}, 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+
 local titleBar = make("Frame", {Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = COL_PANEL, BorderSizePixel = 0}, main)
 corner(titleBar, 10)
 make("Frame", {Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = COL_ACCENT, BorderSizePixel = 0, BackgroundTransparency = 0.4}, titleBar)
-local titleText = make("TextLabel", {Size = UDim2.new(1, -140, 1, 0), Position = UDim2.new(0, 16, 0, 0), BackgroundTransparency = 1, Text = "BSSToolkit", TextColor3 = COL_TEXT, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextSize = 15}, titleBar)
+local titleText = make("TextLabel", {Size = UDim2.new(1, -140, 1, 0), Position = UDim2.new(0, 16, 0, 0), BackgroundTransparency = 1, Text = "BSSToolkit Enhanced", TextColor3 = COL_TEXT, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBlack, TextSize = 15}, titleBar)
 make("UIStroke", {Color = COL_ACCENT, Thickness = 1, Transparency = 0.7}, titleText)
 local keybindLabel = make("TextLabel", {Size = UDim2.new(0, 130, 1, 0), Position = UDim2.new(1, -170, 0, 0), BackgroundTransparency = 1, Text = "", TextColor3 = COL_TEXT_DIM, TextXAlignment = Enum.TextXAlignment.Right, Font = Enum.Font.Code, TextSize = 10}, titleBar)
+
 local closeBtn = make("TextButton", {Size = UDim2.new(0, 28, 0, 22), Position = UDim2.new(1, -36, 0, 8), BackgroundColor3 = COL_DANGER, BorderSizePixel = 0, Text = "x", TextColor3 = Color3.fromRGB(255, 220, 220), Font = Enum.Font.GothamBold, TextSize = 13}, titleBar)
 corner(closeBtn, 5)
 closeBtn.MouseEnter:Connect(function() tween(closeBtn, {BackgroundColor3 = COL_DANGER_HOVER}, 0.12) end)
@@ -272,8 +497,11 @@ closeBtn.MouseButton1Click:Connect(function()
     task.delay(0.15, function()
         full_cleanup()
         gui:Destroy()
+        loadingGui:Destroy()
     end)
 end)
+
+-- Dragging
 local dragging = false
 local drag_start = nil
 local drag_start_pos = nil
@@ -297,6 +525,8 @@ end))
 track(UserInputService.InputEnded:Connect(function(io)
     if io.UserInputType == Enum.UserInputType.MouseButton1 or io.UserInputType == Enum.UserInputType.Touch then dragging = false end
 end))
+
+-- Tabs
 local tabs = {"ESP", "Teleport", "Aimbot", "Fling", "Hitbox", "Exploits", "Fun", "Utility"}
 if is_mm2 then table.insert(tabs, "MM2") end
 local tabBar = make("Frame", {Size = UDim2.new(1, -20, 0, 34), Position = UDim2.new(0, 10, 0, 38), BackgroundColor3 = COL_BG, BorderSizePixel = 0}, main)
@@ -326,6 +556,8 @@ local function switch_tab(name)
 end
 for n, btn in pairs(tabButtons) do btn.MouseButton1Click:Connect(function() switch_tab(n) end) end
 switch_tab("ESP")
+
+-- ===== UI HELPER FUNCTIONS =====
 local function section(parent, text, order)
     local row = make("Frame", {Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = order or 0}, parent)
     local bar = make("Frame", {Size = UDim2.new(0, 3, 0, 14), Position = UDim2.new(0, 0, 0.5, -7), BackgroundColor3 = COL_ACCENT, BorderSizePixel = 0}, row)
@@ -333,6 +565,7 @@ local function section(parent, text, order)
     make("TextLabel", {Size = UDim2.new(1, -12, 1, 0), Position = UDim2.new(0, 12, 0, 0), BackgroundTransparency = 1, Text = text, TextColor3 = COL_TEXT, TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 12}, row)
     return row
 end
+
 local function toggle(parent, text, initial, callback, order)
     local row = make("Frame", {Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = COL_PANEL_ALT, BorderSizePixel = 0, LayoutOrder = order or 0}, parent)
     corner(row, 6)
@@ -354,6 +587,7 @@ local function toggle(parent, text, initial, callback, order)
     end)
     return row
 end
+
 local function slider(parent, text, minv, maxv, initial, callback, order)
     local row = make("Frame", {Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COL_PANEL_ALT, BorderSizePixel = 0, LayoutOrder = order or 0}, parent)
     corner(row, 6)
@@ -396,6 +630,7 @@ local function slider(parent, text, minv, maxv, initial, callback, order)
     end))
     return row
 end
+
 local function button(parent, text, color, callback, order)
     local base = color or COL_PANEL_ALT
     local hover = lighten(base, 22)
@@ -410,6 +645,7 @@ local function button(parent, text, color, callback, order)
     end)
     return b
 end
+
 local function textbox(parent, placeholder, order, initial)
     local t = make("TextBox", {Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = COL_PANEL, BorderSizePixel = 0, TextColor3 = COL_TEXT, PlaceholderText = placeholder, PlaceholderColor3 = COL_TEXT_DIM, Text = initial or "", Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false, LayoutOrder = order or 0}, parent)
     corner(t, 6)
@@ -418,11 +654,13 @@ local function textbox(parent, placeholder, order, initial)
     t.FocusLost:Connect(function() tween(s, {Color = COL_STROKE, Transparency = 0.3}, 0.15) end)
     return t
 end
+
 local function scroll_col(parent)
     local s = make("ScrollingFrame", {Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(0, 0, 0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarImageColor3 = COL_ACCENT}, parent)
     make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, s)
     return s
 end
+
 local function split_two(parent)
     local left = make("Frame", {Size = UDim2.new(0.5, -6, 1, 0), BackgroundTransparency = 1}, parent)
     local ls = scroll_col(left)
@@ -430,16 +668,21 @@ local function split_two(parent)
     local rs = scroll_col(right)
     return ls, rs
 end
+
+-- Draw holder
 local draw_holder = make("Frame", {Size = UDim2.new(1, 0, 1, 0), Position = UDim2.new(0, 0, 0, 0), BackgroundTransparency = 1, Active = false, ClipsDescendants = false}, gui)
 local fovCircle = make("Frame", {Size = UDim2.new(0, state.aimbot_fov * 2, 0, state.aimbot_fov * 2), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, ZIndex = 5}, draw_holder)
 make("UICorner", {CornerRadius = UDim.new(1, 0)}, fovCircle)
 make("UIStroke", {Color = COL_ACCENT, Thickness = 1.5, Transparency = 0.35}, fovCircle)
+
 local function update_fov_circle()
     local d = state.aimbot_fov * 2
     fovCircle.Size = UDim2.new(0, d, 0, d)
-    fovCircle.Visible = state.aimbot_enabled or state.object_aimbot_enabled
+    fovCircle.Visible = state.aimbot_enabled or state.object_aimbot_enabled or state.silent_aim
 end
 update_fov_circle()
+
+-- ===== ESP =====
 local esp_objects = {}
 local function make_esp_for(p)
     local frame = make("Frame", {BackgroundTransparency = 1, Visible = false}, draw_holder)
@@ -454,26 +697,25 @@ local function make_esp_for(p)
     end
     esp_objects[p] = {root = frame, box = box, box_stroke = box_stroke, name = nameLbl, dist = distLbl, tracer = tracer, skel = skel}
 end
+
 local function remove_esp_for(p)
     local o = esp_objects[p]
     if o and o.root then o.root:Destroy() end
     esp_objects[p] = nil
 end
+
 local function char_bounds(char)
     local hrp = char:FindFirstChild("HumanoidRootPart")
     if not hrp then return nil end
-    
     local cam = Workspace.CurrentCamera
     local sp, onscreen = cam:WorldToViewportPoint(hrp.Position)
     if not onscreen or sp.Z <= 0 then return nil end
-    
     local dist = (cam.CFrame.Position - hrp.Position).Magnitude
-    
     local h = 1200 / math.max(dist, 1)
     local w = h * 0.6
-    
     return Vector2.new(sp.X, sp.Y), w, h, dist
 end
+
 local SKEL_R6 = {
     {"Head", "Torso"}, {"Torso", "Left Arm"}, {"Torso", "Right Arm"}, {"Torso", "Left Leg"}, {"Torso", "Right Leg"},
 }
@@ -482,6 +724,7 @@ local SKEL_R15 = {
     {"UpperTorso", "RightUpperArm"}, {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"}, {"LowerTorso", "LeftUpperLeg"}, {"LeftUpperLeg", "LeftLowerLeg"},
     {"LeftLowerLeg", "LeftFoot"}, {"LowerTorso", "RightUpperLeg"}, {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
 }
+
 local function draw_skeleton(o, char)
     local pairs_list = char:FindFirstChild("UpperTorso") and SKEL_R15 or SKEL_R6
     local idx = 0
@@ -492,7 +735,6 @@ local function draw_skeleton(o, char)
             local cam = Workspace.CurrentCamera
             local sp_a, on_a = cam:WorldToViewportPoint(a.Position)
             local sp_b, on_b = cam:WorldToViewportPoint(b.Position)
-            
             if on_a and on_b then
                 idx = idx + 1
                 local line = o.skel[idx]
@@ -511,6 +753,7 @@ local function draw_skeleton(o, char)
     end
     for i = idx + 1, #o.skel do o.skel[i].Visible = false end
 end
+
 local function update_esp()
     for p, _ in pairs(esp_objects) do
         if not p.Parent or not p.Character then remove_esp_for(p) end
@@ -537,21 +780,18 @@ local function update_esp()
                         o.box.Size = UDim2.new(0, w, 0, h)
                         o.box.Position = UDim2.new(0, pos.X, 0, pos.Y)
                     else o.box.Visible = false end
-                    
                     if state.esp_name then
                         o.name.Visible = true
                         o.name.Text = p.Name
                         o.name.Size = UDim2.new(0, 200, 0, 14)
                         o.name.Position = UDim2.new(0, pos.X, 0, pos.Y - h/2 - 10)
                     else o.name.Visible = false end
-                    
                     if state.esp_distance then
                         o.dist.Visible = true
                         o.dist.Text = string.format("%d studs", dist)
                         o.dist.Size = UDim2.new(0, 200, 0, 12)
                         o.dist.Position = UDim2.new(0, pos.X, 0, pos.Y + h/2 + 10)
                     else o.dist.Visible = false end
-                    
                     if state.esp_tracers then
                         o.tracer.Visible = true
                         local vp = camera.ViewportSize
@@ -563,7 +803,6 @@ local function update_esp()
                         o.tracer.Position = UDim2.new(0, startV.X, 0, startV.Y)
                         o.tracer.Rotation = math.deg(math.atan2(delta.Y, delta.X))
                     else o.tracer.Visible = false end
-                    
                     if state.esp_skeleton then
                         draw_skeleton(o, char)
                     else
@@ -578,60 +817,8 @@ local function update_esp()
         end
     end
 end
-local function clear_object_esp()
-    for inst, o in pairs(obj_esp_objs) do
-        if o.frame then o.frame:Destroy() end
-    end
-    obj_esp_objs = {}
-end
-local function update_object_esp()
-    if not state.object_esp_enabled or state.object_name == "" then
-        clear_object_esp()
-        return
-    end
-    local name = state.object_name
-    local seen = {}
-    local my_pos = get_root() and get_root().Position or Vector3.zero
-    for _, obj in ipairs(Workspace:GetChildren()) do
-        if obj.Name == name and obj:IsA("BasePart") then
-            local dist = (obj.Position - my_pos).Magnitude
-            if dist <= state.object_range then
-                seen[obj] = true
-                if not obj_esp_objs[obj] then
-                    local frame = make("Frame", {BackgroundTransparency = 1, Visible = false}, draw_holder)
-                    local box = make("Frame", {BackgroundTransparency = 1, AnchorPoint = Vector2.new(0.5, 0.5)}, frame)
-                    stroke(box, Color3.fromRGB(80, 200, 255), 1)
-                    local label = make("TextLabel", {BackgroundTransparency = 1, TextColor3 = Color3.fromRGB(140, 220, 255), Font = Enum.Font.GothamBold, TextSize = 11, TextStrokeTransparency = 0.4, AnchorPoint = Vector2.new(0.5, 0.5)}, frame)
-                    obj_esp_objs[obj] = {frame = frame, box = box, label = label}
-                end
-                local o = obj_esp_objs[obj]
-                local cam = Workspace.CurrentCamera
-                local sp, onscreen = cam:WorldToViewportPoint(obj.Position)
-                if onscreen then
-                    local scale = 800 / math.max(dist, 1)
-                    local h = math.clamp(scale, 8, 300)
-                    local w = h
-                    o.frame.Visible = true
-                    o.box.Visible = state.object_box
-                    o.box.Size = UDim2.new(0, w, 0, h)
-                    o.box.Position = UDim2.new(0, sp.X, 0, sp.Y)
-                    o.label.Visible = state.object_name_lbl
-                    o.label.Text = obj.Name
-                    o.label.Size = UDim2.new(0, 150, 0, 14)
-                    o.label.Position = UDim2.new(0, sp.X, 0, sp.Y - h/2 - 10)
-                else
-                    o.frame.Visible = false
-                end
-            end
-        end
-    end
-    for inst, o in pairs(obj_esp_objs) do
-        if not seen[inst] then
-            if o.frame then o.frame:Destroy() end
-            obj_esp_objs[inst] = nil
-        end
-    end
-end
+
+-- ===== BUILD UI =====
 local espLeft, espRight = split_two(tabPages["ESP"])
 section(espLeft, "Player ESP", 1)
 toggle(espLeft, "Enable ESP", false, function(on) state.esp_enabled = on end, 2)
@@ -661,6 +848,7 @@ end)
 slider(espRight, "Object range", 50, 2000, 500, function(v) state.object_range = v end, 4)
 toggle(espRight, "Object box", true, function(on) state.object_box = on end, 5)
 toggle(espRight, "Object name label", true, function(on) state.object_name_lbl = on end, 6)
+
 local tpLeft, tpRight = split_two(tabPages["Teleport"])
 section(tpLeft, "Players", 1)
 local playerListFrame = make("Frame", {Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2}, tpLeft)
@@ -750,6 +938,8 @@ button(tpRight, "Clear All Waypoints", COL_DANGER, function()
     set_status("cleared all waypoints", true)
 end, 10)
 rebuild_saved()
+
+-- ===== AIMBOT TAB (Enhanced) =====
 local aimLeft, aimRight = split_two(tabPages["Aimbot"])
 section(aimLeft, "Player aimbot", 1)
 toggle(aimLeft, "Enable aimbot", false, function(on)
@@ -771,17 +961,32 @@ section(aimLeft, "Target part", 10)
 toggle(aimLeft, "Head", true, function(on) state.aimbot_part = "Head" end, 11)
 toggle(aimLeft, "HumanoidRootPart", false, function(on) state.aimbot_part = "HumanoidRootPart" end, 12)
 
-section(aimLeft, "Exploits", 20)
+section(aimLeft, "Silent Aim", 20)
+toggle(aimLeft, "Enable Silent Aim", false, function(on)
+    state.silent_aim = on
+    update_fov_circle()
+end, 21)
+toggle(aimLeft, "Visible Only", true, function(on) state.silent_aim_visible = on end, 22)
+toggle(aimLeft, "Wall Penetration", false, function(on) state.wall_penetration = on end, 23)
+slider(aimLeft, "Penetration Depth", 1, 5, 3, function(v) state.wall_penetration_depth = math.floor(v) end, 24)
+
+section(aimLeft, "Extra Features", 30)
+toggle(aimLeft, "Bullet Tracers", false, function(on) state.bullet_tracer = on end, 31)
+toggle(aimLeft, "Hit Markers", false, function(on) state.hit_marker = on end, 32)
+toggle(aimLeft, "No Recoil", false, function(on) state.no_recoil = on end, 33)
+toggle(aimLeft, "Aim Assist", false, function(on) state.aim_assist = on end, 34)
+slider(aimLeft, "Aim Assist Strength", 0.1, 1, 0.3, function(v) state.aim_assist_strength = v end, 35)
+
+section(aimLeft, "Rapid Fire", 40)
 toggle(aimLeft, "Rapid Fire (Remote)", false, function(on)
     state.rapid_fire = on
     if on and not rapid_fire_task then
         rapid_fire_task = task.spawn(function()
-            local rs = game:GetService("ReplicatedStorage")
+            local rs = ReplicatedStorage
             local remotes = rs:WaitForChild("Remotes", 5)
             local replication = remotes and remotes:WaitForChild("Replication", 5)
             local fighter = replication and replication:WaitForChild("Fighter", 5)
             local shoot_remote = fighter and fighter:WaitForChild("UseItem", 5)
-            
             while state.rapid_fire do
                 task.wait(state.rapid_fire_delay)
                 local char = player.Character
@@ -795,8 +1000,8 @@ toggle(aimLeft, "Rapid Fire (Remote)", false, function(on)
             rapid_fire_task = nil
         end)
     end
-end, 21)
-slider(aimLeft, "Rapid Fire Delay", 0.01, 0.5, 0.1, function(v) state.rapid_fire_delay = v end, 22)
+end, 41)
+slider(aimLeft, "Rapid Fire Delay", 0.01, 0.5, 0.1, function(v) state.rapid_fire_delay = v end, 42)
 
 section(aimRight, "Keybinds", 1)
 local keybindButtons = {}
@@ -838,7 +1043,9 @@ end
 keybind_button(aimRight, "Aimbot hold", "aimbot", 2)
 keybind_button(aimRight, "Fling hold", "fling", 3)
 keybind_button(aimRight, "Fly toggle", "fly", 4)
+keybind_button(aimRight, "Aim Lock", "aimlock", 5)
 update_keybind_label()
+
 section(aimRight, "Object aimbot", 10)
 toggle(aimRight, "Enable object aimbot", false, function(on)
     state.object_aimbot_enabled = on
@@ -848,8 +1055,10 @@ local obj_aim_name = textbox(aimRight, "object name (exact match)", 12, "")
 obj_aim_name:GetPropertyChangedSignal("Text"):Connect(function()
     state.object_name = obj_aim_name.Text
 end)
+
+-- ===== TARGET FUNCTIONS =====
 local function nearest_target()
-    local cam = Workspace.CurrentCamera
+    local cam = camera
     local best, best_dist = nil, state.aimbot_fov
     local my_pos = get_root() and get_root().Position or Vector3.zero
     for _, p in ipairs(Players:GetPlayers()) do
@@ -874,8 +1083,9 @@ local function nearest_target()
     end
     return best
 end
+
 local function nearest_object()
-    local cam = Workspace.CurrentCamera
+    local cam = camera
     if state.object_name == "" then return nil end
     local best, best_dist = nil, state.aimbot_fov
     local my_pos = get_root() and get_root().Position or Vector3.zero
@@ -895,6 +1105,7 @@ local function nearest_object()
     end
     return best
 end
+
 local dbg_lbl = _G._bss_aim_debug_lbl
 local function dbg(msg)
     if not dbg_lbl or not dbg_lbl.Parent then
@@ -916,33 +1127,95 @@ local function dbg(msg)
     end
     dbg_lbl.Text = msg
 end
+
+-- ===== MAIN AIM LOOP =====
 RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
-    local cam = Workspace.CurrentCamera
+    local cam = camera
     if not gui.Parent then return end
     if state.fov_enabled then cam.FieldOfView = state.fov_value end
-    if not key_state.aimbot then
+    
+    -- No recoil
+    if state.no_recoil then apply_no_recoil() end
+    
+    -- Aim assist (passive)
+    if state.aim_assist and not key_state.aimbot and not key_state.aimlock then
+        local mouse = player:GetMouse()
+        if mouse then
+            local target = nearest_target()
+            if target then
+                local sp, onscreen = cam:WorldToViewportPoint(target.Position)
+                if onscreen then
+                    local vp = cam.ViewportSize
+                    local dx = (sp.X - vp.X * 0.5) * state.aim_assist_strength
+                    local dy = (sp.Y - vp.Y * 0.5) * state.aim_assist_strength
+                    if type(mousemoverel) == "function" then
+                        mousemoverel(dx, dy)
+                    end
+                end
+            end
+        end
+    end
+    
+    -- Silent aim (always active when enabled)
+    if state.silent_aim then
+        local target = get_silent_aim_target()
+        if target then
+            -- Simulate shooting at target without moving camera
+            local origin = cam.CFrame.Position
+            local target_pos = target.Position
+            if state.bullet_tracer then
+                show_tracer(origin, target_pos)
+            end
+            -- Try to find and fire weapon remotely
+            local char = player.Character
+            local tool = char and char:FindFirstChildOfClass("Tool")
+            if tool and state.triggerbot then
+                pcall(function()
+                    local rs = ReplicatedStorage
+                    local remotes = rs:FindFirstChild("Remotes")
+                    if remotes then
+                        local replication = remotes:FindFirstChild("Replication")
+                        if replication then
+                            local fighter = replication:FindFirstChild("Fighter")
+                            if fighter then
+                                local shoot = fighter:FindFirstChild("UseItem")
+                                if shoot then
+                                    shoot:FireServer(tool)
+                                end
+                            end
+                        end
+                    end
+                end)
+            end
+        end
+    end
+    
+    if not key_state.aimbot and not key_state.aimlock then
         if dbg_lbl and dbg_lbl.Parent and dbg_lbl.Text ~= "" then dbg_lbl.Text = "" end
         return
     end
+    
     local target
-    if state.aimbot_enabled then target = nearest_target() end
+    if state.aimbot_enabled or key_state.aimlock then target = nearest_target() end
     if not target and state.object_aimbot_enabled then target = nearest_object() end
     if not target then
         dbg("[aim] no target")
         return
     end
+    
     local aim_pos = target.Position
     if target.Parent and target.Parent:IsA("Model") then
         local hrp = target.Parent:FindFirstChild("HumanoidRootPart")
         if hrp then aim_pos = aim_pos + hrp.AssemblyLinearVelocity * state.aimbot_prediction end
     end
+    
     local sp, onscreen = cam:WorldToViewportPoint(aim_pos)
     if not onscreen or sp.Z <= 0 then
         dbg("[aim] target offscreen Z=" .. string.format("%.1f", sp.Z))
         return
     end
     
-    if state.aimbot_snap then
+    if state.aimbot_snap or key_state.aimlock then
         dbg("[aim] Instant Snap Lock-on")
         local cam_pos = cam.CFrame.Position
         local target_cf = CFrame.lookAt(cam_pos, aim_pos)
@@ -980,6 +1253,7 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
         end
     end
 end)
+
 local function triggerbot_step()
     if not state.triggerbot then return end
     local mouse = player:GetMouse()
@@ -999,6 +1273,8 @@ local function triggerbot_step()
         end
     end
 end
+
+-- ===== FLING =====
 local flLeft, flRight = split_two(tabPages["Fling"])
 section(flLeft, "Fling target", 1)
 local flingListFrame = make("Frame", {Size = UDim2.new(1, 0, 0, 0), BackgroundTransparency = 1, AutomaticSize = Enum.AutomaticSize.Y, LayoutOrder = 2}, flLeft)
@@ -1025,15 +1301,12 @@ local function start_fling(target_player)
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if not root or not target_root or not hum then return end
-
     fling_target = target_player
     fling_return_cf = root.CFrame
     fling_active = true
-
     pcall(function() target_root:SetNetworkOwner(player) end)
     root.CFrame = target_root.CFrame * CFrame.new(0, 0, 2)
     task.wait(0.15)
-
     if state.use_walkfling then hum.PlatformStand = true end
     local weld = Instance.new("WeldConstraint")
     weld.Part0 = target_root; weld.Part1 = root; weld.Parent = target_root
@@ -1068,6 +1341,8 @@ section(flRight, "Options", 1)
 toggle(flRight, "Return to start after fling", true, function(on) state.fling_return = on end, 2)
 toggle(flRight, "Walkfling method", false, function(on) state.use_walkfling = on end, 3)
 button(flRight, "Stop fling", COL_DANGER, function() stop_fling() end, 4)
+
+-- ===== HITBOX =====
 local hbLeft, hbRight = split_two(tabPages["Hitbox"])
 section(hbLeft, "Hitbox Expander", 1)
 local function remove_hitbox(p)
@@ -1151,6 +1426,8 @@ local function apply_hitbox_to(p)
     end
 end
 track(Players.PlayerRemoving:Connect(function(p) remove_hitbox(p) end))
+
+-- ===== EXPLOITS =====
 local exLeft, exRight = split_two(tabPages["Exploits"])
 section(exLeft, "Targeted Exploits", 1)
 local exTargetBox = textbox(exLeft, "target player name...", 2, "")
@@ -1384,6 +1661,8 @@ end, 3)
 button(exRight, "Kick All (Requires Server Executor)", COL_DANGER, function()
     print("[BSS] This requires a server-side executor.")
 end, 4)
+
+-- ===== FUN =====
 local funLeft, funRight = split_two(tabPages["Fun"])
 section(funLeft, "Troll", 1)
 local bangTarget = textbox(funLeft, "target player name...", 2, "")
@@ -1477,6 +1756,8 @@ toggle(funRight, "Enable Mask", false, function(on)
         end
     end
 end, 12)
+
+-- ===== FLY FUNCTIONS =====
 local function stop_fly()
     if fly_conn then fly_conn:Disconnect(); fly_conn = nil end
     if fly_velocity then fly_velocity:Destroy(); fly_velocity = nil end
@@ -1609,6 +1890,8 @@ local function start_jb_fly()
         fly_velocity.Velocity = move.Magnitude > 0 and move.Unit * speed or Vector3.zero
     end)
 end
+
+-- ===== CONFIG =====
 local function export_config()
     local data = {}
     for k, v in pairs(state) do
@@ -1634,6 +1917,8 @@ local function import_config(code)
     end
     return true
 end
+
+-- ===== UTILITY =====
 local uScroll = scroll_col(tabPages["Utility"])
 section(uScroll, "Movement", 1)
 slider(uScroll, "WalkSpeed", 16, 200, 16, function(v)
@@ -1947,6 +2232,8 @@ end, 61)
 button(uScroll, "Rejoin server", COL_DANGER, function()
     game:GetService("TeleportService"):Teleport(game.PlaceId, player)
 end, 62)
+
+-- ===== MM2 =====
 if is_mm2 then
     local mm2Left, mm2Right = split_two(tabPages["MM2"])
     section(mm2Left, "Info", 1)
@@ -1972,6 +2259,8 @@ if is_mm2 then
     toggle(mm2Left, "Auto Shoot Murderer (Sheriff)", false, function(on) state.mm2_auto_shoot = on end, 3)
     toggle(mm2Left, "Auto Grab Gun (Innocent)", false, function(on) state.mm2_auto_grab = on end, 4)
 end
+
+-- ===== INPUT HANDLING =====
 track(UserInputService.InputBegan:Connect(function(io, gp)
     if gp then return end
     if state.click_tp and io.KeyCode == Enum.KeyCode.LeftAlt and io.UserInputType == Enum.UserInputType.Keyboard then
@@ -1982,7 +2271,7 @@ track(UserInputService.InputBegan:Connect(function(io, gp)
             if hrp then hrp.CFrame = CFrame.new(mouse.Hit.Position + Vector3.new(0, 3, 0)) end
         end
     end
-    local aim_bind = keybinds.aimbot; local fling_bind = keybinds.fling; local fly_bind = keybinds.fly; local hide_bind = keybinds.hide
+    local aim_bind = keybinds.aimbot; local fling_bind = keybinds.fling; local fly_bind = keybinds.fly; local hide_bind = keybinds.hide; local aimlock_bind = keybinds.aimlock
     if io.UserInputType == aim_bind.input and (io.KeyCode == aim_bind.key or aim_bind.input ~= Enum.UserInputType.Keyboard) then
         key_state.aimbot = true
     elseif io.UserInputType == fling_bind.input and (io.KeyCode == fling_bind.key or fling_bind.input ~= Enum.UserInputType.Keyboard) then
@@ -2000,18 +2289,24 @@ track(UserInputService.InputBegan:Connect(function(io, gp)
     elseif io.UserInputType == hide_bind.input and (io.KeyCode == hide_bind.key or hide_bind.input ~= Enum.UserInputType.Keyboard) then
         main.Visible = not main.Visible
         shadow.Visible = main.Visible
+    elseif io.UserInputType == aimlock_bind.input and (io.KeyCode == aimlock_bind.key or aimlock_bind.input ~= Enum.UserInputType.Keyboard) then
+        key_state.aimlock = true
     end
 end))
 track(UserInputService.InputEnded:Connect(function(io)
-    local aim_bind = keybinds.aimbot; local fling_bind = keybinds.fling
+    local aim_bind = keybinds.aimbot; local fling_bind = keybinds.fling; local aimlock_bind = keybinds.aimlock
     if io.UserInputType == aim_bind.input and (io.KeyCode == aim_bind.key or aim_bind.input ~= Enum.UserInputType.Keyboard) then key_state.aimbot = false end
     if io.UserInputType == fling_bind.input and (io.KeyCode == fling_bind.key or fling_bind.input ~= Enum.UserInputType.Keyboard) then key_state.fling = false end
+    if io.UserInputType == aimlock_bind.input and (io.KeyCode == aimlock_bind.key or aimlock_bind.input ~= Enum.UserInputType.Keyboard) then key_state.aimlock = false end
 end))
 track(UserInputService.WindowFocusReleased:Connect(function()
     key_state.aimbot = false
     key_state.fling = false
     key_state.fly = false
+    key_state.aimlock = false
 end))
+
+-- ===== MAIN LOOP =====
 main_render_conn = RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         camera = Workspace.CurrentCamera
@@ -2095,4 +2390,16 @@ main_render_conn = RunService.Heartbeat:Connect(function(dt)
             end
         end
     end)
+end)
+
+-- ===== FINISH LOADING =====
+task.wait(1)
+loadingBarFill.Size = UDim2.new(1, 0, 1, 0)
+loadingSub.Text = "Loaded!"
+task.wait(0.5)
+
+-- Fade out loading screen
+tween(loadingFrame, {BackgroundTransparency = 1}, 0.5)
+task.delay(0.5, function()
+    loadingGui:Destroy()
 end)
