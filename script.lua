@@ -55,7 +55,6 @@ loadingBarFill.BackgroundColor3 = Color3.fromRGB(90, 170, 255)
 loadingBarFill.BorderSizePixel = 0
 loadingBarFill.Parent = loadingBar
 
--- Animate loading bar
 task.spawn(function()
     for i = 0, 100, 2 do
         loadingBarFill.Size = UDim2.new(i / 100, 0, 1, 0)
@@ -562,6 +561,9 @@ local function section(parent, text, order)
     return row
 end
 
+-- Track toggle instances for config refresh
+local toggle_instances = {}
+
 local function toggle(parent, text, initial, callback, order)
     local row = make("Frame", {Size = UDim2.new(1, 0, 0, 32), BackgroundColor3 = COL_PANEL_ALT, BorderSizePixel = 0, LayoutOrder = order or 0}, parent)
     corner(row, 6)
@@ -581,8 +583,21 @@ local function toggle(parent, text, initial, callback, order)
         tween(knob, {Position = state_on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)}, 0.2, Enum.EasingStyle.Quad)
         callback(state_on)
     end)
+    -- Store reference for config refresh
+    table.insert(toggle_instances, {
+        text = text, parent = parent, track = track_ui, knob = knob,
+        get_state = function() return state_on end,
+        set_state = function(v)
+            state_on = v
+            track_ui.BackgroundColor3 = v and COL_ACCENT or COL_PANEL
+            knob.Position = v and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+        end
+    })
     return row
 end
+
+-- Track slider instances for config refresh
+local slider_instances = {}
 
 local function slider(parent, text, minv, maxv, initial, callback, order)
     local row = make("Frame", {Size = UDim2.new(1, 0, 0, 46), BackgroundColor3 = COL_PANEL_ALT, BorderSizePixel = 0, LayoutOrder = order or 0}, parent)
@@ -596,9 +611,11 @@ local function slider(parent, text, minv, maxv, initial, callback, order)
     corner(thumb, 7)
     local thumb_stroke = make("UIStroke", {Color = COL_ACCENT, Thickness = 1.5, Transparency = 0.5}, thumb)
     local grabbing = false
+    local current_val = initial
     local function set_from_x(px)
         local rel = math.clamp((px - track_ui.AbsolutePosition.X) / track_ui.AbsoluteSize.X, 0, 1)
         local val = minv + rel * (maxv - minv)
+        current_val = val
         fill.Size = UDim2.new(rel, 0, 1, 0)
         thumb.Position = UDim2.new(rel, -7, 0.5, -7)
         label.Text = text .. "  (" .. string.format("%.2f", val) .. ")"
@@ -624,6 +641,18 @@ local function slider(parent, text, minv, maxv, initial, callback, order)
             tween(thumb, {Size = UDim2.new(0, 14, 0, 14), Position = UDim2.new(thumb.Position.X.Scale, -7, 0.5, -7)}, 0.12)
         end
     end))
+    -- Store reference for config refresh
+    table.insert(slider_instances, {
+        text = text, parent = parent, fill = fill, thumb = thumb, label = label,
+        minv = minv, maxv = maxv,
+        set_val = function(val)
+            current_val = val
+            local rel = (val - minv) / (maxv - minv)
+            fill.Size = UDim2.new(rel, 0, 1, 0)
+            thumb.Position = UDim2.new(rel, -7, 0.5, -7)
+            label.Text = text .. "  (" .. string.format("%.2f", val) .. ")"
+        end
+    })
     return row
 end
 
@@ -816,7 +845,6 @@ end
 
 -- Object ESP
 local function update_object_esp()
-    -- Clear old objects
     for _, o in pairs(obj_esp_objs) do
         if o.frame then o.frame:Destroy() end
     end
@@ -1163,7 +1191,7 @@ local function dbg(msg)
     dbg_lbl.Text = msg
 end
 
--- ===== MAIN AIM LOOP =====
+-- ===== MAIN AIM LOOP (FIXED - rotates character properly) =====
 RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
     local cam = camera
     if not gui.Parent then return end
@@ -1248,41 +1276,50 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
         return
     end
     
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    
     if state.aimbot_snap or key_state.aimlock then
         dbg("[aim] Instant Snap Lock-on")
         local cam_pos = cam.CFrame.Position
         local target_cf = CFrame.lookAt(cam_pos, aim_pos)
         cam.CFrame = target_cf
-        local char = player.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        -- Rotate character to face target (this makes the gun follow)
+        if hrp then
+            local look = Vector3.new(aim_pos.X, hrp.Position.Y, aim_pos.Z)
+            local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+            hrp.CFrame = CFrame.lookAt(hrp.Position, look)
+            if torso then
+                -- Rotate torso to face target
+                local torsoLook = Vector3.new(aim_pos.X, torso.Position.Y, aim_pos.Z)
+                torso.CFrame = CFrame.lookAt(torso.Position, torsoLook)
+            end
+            if hum then hum.AutoRotate = true end
+        end
+    else
+        -- Smooth aim - use camera rotation AND character rotation
+        local cam_pos = cam.CFrame.Position
+        local target_cf = CFrame.lookAt(cam_pos, aim_pos)
+        
+        if state.aimbot_smooth <= 0.01 then
+            cam.CFrame = target_cf
+        else
+            local alpha = 1 - (0.001 ^ (dt * 60))
+            local lerp_amount = alpha * (1 - state.aimbot_smooth * 0.7)
+            cam.CFrame = cam.CFrame:Lerp(target_cf, lerp_amount)
+        end
+        
+        -- Rotate character to face target so gun follows
         if hrp then
             local look = Vector3.new(aim_pos.X, hrp.Position.Y, aim_pos.Z)
             hrp.CFrame = CFrame.lookAt(hrp.Position, look)
-        end
-    else
-        local vp = cam.ViewportSize
-        local dx = sp.X - vp.X * 0.5
-        local dy = sp.Y - vp.Y * 0.5
-        local strength = 1 - state.aimbot_smooth * 0.9
-        if type(mousemoverel) == "function" then
-            dbg("[aim] mousemoverel dx=" .. math.floor(dx) .. " dy=" .. math.floor(dy))
-            mousemoverel(dx * strength, dy * strength)
-        else
-            dbg("[aim] fallback -- no mousemoverel global")
-            local cam_pos = cam.CFrame.Position
-            local target_cf = CFrame.lookAt(cam_pos, aim_pos)
-            if state.aimbot_smooth <= 0.01 then
-                cam.CFrame = target_cf
-            else
-                local alpha = 1 - (0.001 ^ (dt * 60))
-                cam.CFrame = cam.CFrame:Lerp(target_cf, alpha * (1 - state.aimbot_smooth * 0.7))
+            local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+            if torso then
+                local torsoLook = Vector3.new(aim_pos.X, torso.Position.Y, aim_pos.Z)
+                torso.CFrame = CFrame.lookAt(torso.Position, torsoLook)
             end
-            local char = player.Character
-            local hrp = char and char:FindFirstChild("HumanoidRootPart")
-            if hrp then
-                local look = Vector3.new(aim_pos.X, hrp.Position.Y, aim_pos.Z)
-                hrp.CFrame = CFrame.lookAt(hrp.Position, look)
-            end
+            if hum then hum.AutoRotate = true end
         end
     end
 end)
@@ -1987,9 +2024,10 @@ local function start_jb_fly()
     end)
 end
 
--- ===== CONFIG (FIXED) =====
+-- ===== CONFIG (FIXED - saves keybinds and refreshes UI) =====
 local function export_config()
     local data = {}
+    -- Export main state
     for k, v in pairs(state) do
         if typeof(v) == "Color3" then
             data[k] = {r = v.R, g = v.G, b = v.B, __color = true}
@@ -2006,13 +2044,128 @@ local function export_config()
             data[k] = v
         end
     end
+    
+    -- Export keybinds
+    data["__keybinds"] = {}
+    for slot, bind in pairs(keybinds) do
+        data["__keybinds"][slot] = {
+            input = tostring(bind.input),
+            key = tostring(bind.key)
+        }
+    end
+    
     return HttpService:JSONEncode(data)
+end
+
+-- UI refresh function to apply imported settings to the UI
+local function refresh_all_ui()
+    -- Update all toggles based on their stored references
+    for _, t in ipairs(toggle_instances) do
+        local text = t.text
+        local state_key = nil
+        
+        -- Map toggle text to state key
+        if text == "Enable ESP" then state_key = "esp_enabled"
+        elseif text == "Box" and t.parent == espLeft then state_key = "esp_box"
+        elseif text == "Name" and t.parent == espLeft then state_key = "esp_name"
+        elseif text == "Distance" and t.parent == espLeft then state_key = "esp_distance"
+        elseif text == "Tracers" then state_key = "esp_tracers"
+        elseif text == "Skeleton" then state_key = "esp_skeleton"
+        elseif text == "Team color" then state_key = "esp_team_color"
+        elseif text == "Enable FOV override" then state_key = "fov_enabled"
+        elseif text == "Enable object ESP" then state_key = "object_esp_enabled"
+        elseif text == "Object box" then state_key = "object_box"
+        elseif text == "Object name label" then state_key = "object_name_lbl"
+        elseif text == "Enable aimbot" then state_key = "aimbot_enabled"
+        elseif text == "Team check" then state_key = "aimbot_teamcheck"
+        elseif text == "Triggerbot" then state_key = "triggerbot"
+        elseif text == "Instant Snap (Lock-on)" then state_key = "aimbot_snap"
+        elseif text == "Enable Silent Aim" then state_key = "silent_aim"
+        elseif text == "Visible Only" then state_key = "silent_aim_visible"
+        elseif text == "Wall Penetration" then state_key = "wall_penetration"
+        elseif text == "Bullet Tracers" then state_key = "bullet_tracer"
+        elseif text == "Hit Markers" then state_key = "hit_marker"
+        elseif text == "No Recoil" then state_key = "no_recoil"
+        elseif text == "Aim Assist" then state_key = "aim_assist"
+        elseif text == "Rapid Fire (Remote)" then state_key = "rapid_fire"
+        elseif text == "Enable object aimbot" then state_key = "object_aimbot_enabled"
+        elseif text == "Return to start after fling" then state_key = "fling_return"
+        elseif text == "Walkfling method" then state_key = "use_walkfling"
+        elseif text == "Enabled" and t.parent == hbLeft then state_key = "hitbox_enabled"
+        elseif text == "Wall Transparency (X-Ray)" then state_key = "xray_enabled"
+        elseif text == "Enemy Chams (Through Walls)" then state_key = "chams_enabled"
+        elseif text == "Rainbow Character" then state_key = "rainbow_enabled"
+        elseif text == "Forcefield Aura (Enemies)" then state_key = "forcefield_enabled"
+        elseif text == "Enable Mask" then state_key = "mask_enabled"
+        elseif text == "Infinite Jump" then state_key = "inf_jump"
+        elseif text == "Spinbot" then state_key = "spinbot"
+        elseif text == "Noclip" then state_key = "noclip"
+        elseif text == "CFrame Speed" then state_key = "cf_speed"
+        elseif text == "Float (Q/E to move)" then state_key = "float"
+        elseif text == "Swim in Air" then state_key = "swim"
+        elseif text == "Enable fly" then state_key = "fly_enabled"
+        elseif text == "Enable vehicle fly" then state_key = "vehiclefly_enabled"
+        elseif text == "Jailbreak fly (unsits)" then state_key = "jb_fly_enabled"
+        elseif text == "Vehicle Noclip" then state_key = "vehicle_noclip"
+        elseif text == "Under Map (Immortal)" then state_key = "under_map"
+        elseif text == "Safe Fly (Anti-Kick)" then state_key = "safe_fly"
+        elseif text == "Auto Farm Coins" then state_key = "auto_farm"
+        elseif text == "Hit Sounds" then state_key = "hit_sound"
+        elseif text == "Anti-AFK" then state_key = "anti_afk"
+        elseif text == "Fullbright" then state_key = "fullbright"
+        elseif text == "Click Teleport (L-Alt + Click)" then state_key = "click_tp"
+        elseif text == "Anti-Fling" then state_key = "anti_fling"
+        end
+        
+        if state_key and state[state_key] ~= nil then
+            t.set_state(state[state_key])
+        end
+    end
+    
+    -- Update sliders
+    for _, s in ipairs(slider_instances) do
+        local text = s.text
+        local val = nil
+        
+        if text == "Max range" and s.parent == espLeft then val = state.esp_range
+        elseif text == "FOV" and s.parent == espLeft then val = state.fov_value
+        elseif text == "Object range" then val = state.object_range
+        elseif text == "Red" then val = state.esp_color.R * 255
+        elseif text == "Green" then val = state.esp_color.G * 255
+        elseif text == "Blue" then val = state.esp_color.B * 255
+        elseif text == "FOV (px)" then val = state.aimbot_fov
+        elseif text == "Max range" and s.parent == aimLeft then val = state.aimbot_range
+        elseif text == "Smoothness" then val = state.aimbot_smooth
+        elseif text == "Prediction" then val = state.aimbot_prediction
+        elseif text == "Penetration Depth" then val = state.wall_penetration_depth
+        elseif text == "Aim Assist Strength" then val = state.aim_assist_strength
+        elseif text == "Rapid Fire Delay" then val = state.rapid_fire_delay
+        elseif text == "Size" then val = state.hitbox_size
+        elseif text == "Transparency" then val = state.hitbox_transparency
+        elseif text == "WalkSpeed" then val = state.walkspeed or 16
+        elseif text == "Spinbot Speed" then val = state.spinbot_speed
+        elseif text == "CFrame Speed Value" then val = state.cf_speed_val
+        elseif text == "Fly speed" then val = state.fly_speed
+        end
+        
+        if val ~= nil then
+            s.set_val(val)
+        end
+    end
+    
+    -- Update textboxes
+    if obj_name_box then obj_name_box.Text = state.object_name end
+    if obj_aim_name then obj_aim_name.Text = state.object_name end
+    
+    -- Update keybind display
+    update_keybind_label()
 end
 
 local function import_config(code)
     local ok, data = pcall(function() return HttpService:JSONDecode(code) end)
     if not ok then return false end
     
+    -- Import main state
     for k, v in pairs(data) do
         if k == "saved_spots" and type(v) == "table" then
             state.saved_spots = {}
@@ -2022,7 +2175,20 @@ local function import_config(code)
                     table.insert(state.saved_spots, {name = spot.name, cf = cf})
                 end
             end
-            rebuild_saved()
+        elseif k == "__keybinds" and type(v) == "table" then
+            -- Handle keybinds separately
+            for slot, bind in pairs(v) do
+                if keybinds[slot] then
+                    -- Parse input type
+                    local inputName = bind.input:gsub("Enum.UserInputType.", "")
+                    local keyName = bind.key:gsub("Enum.KeyCode.", "")
+                    local inputType = Enum.UserInputType[inputName]
+                    local keyCode = Enum.KeyCode[keyName]
+                    if inputType and keyCode then
+                        keybinds[slot] = {input = inputType, key = keyCode}
+                    end
+                end
+            end
         elseif type(v) == "table" and v.__color then
             state[k] = Color3.new(v.r, v.g, v.b)
         elseif state[k] ~= nil then
@@ -2030,10 +2196,17 @@ local function import_config(code)
         end
     end
     
-    -- Apply imported settings
+    -- Apply imported settings to UI
+    refresh_all_ui()
+    
+    -- Apply settings that need immediate action
     if state.fov_enabled then camera.FieldOfView = state.fov_value end
     update_fov_circle()
     rebuild_saved()
+    
+    -- Rebuild keybind labels
+    update_keybind_label()
+    
     return true
 end
 
@@ -2044,6 +2217,7 @@ slider(uScroll, "WalkSpeed", 16, 200, 16, function(v)
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then hum.WalkSpeed = v end
+    state.walkspeed = v
 end, 2)
 toggle(uScroll, "Infinite Jump", false, function(on)
     if on then
@@ -2340,7 +2514,12 @@ end, 52)
 local configIn = textbox(uScroll, "paste config code here...", 53, "")
 button(uScroll, "Import config", COL_PANEL_ALT, function()
     local ok = import_config(configIn.Text)
-    if ok then configOut.Text = "imported. re-execute to apply." else configOut.Text = "import failed" end
+    if ok then 
+        configOut.Text = "imported. settings applied."
+        refresh_all_ui()
+    else 
+        configOut.Text = "import failed" 
+    end
 end, 54)
 section(uScroll, "Character", 60)
 button(uScroll, "Reset character", COL_PANEL_ALT, function()
@@ -2425,7 +2604,7 @@ track(UserInputService.WindowFocusReleased:Connect(function()
     key_state.aimlock = false
 end))
 
--- ===== MAIN LOOP (FIXED) =====
+-- ===== MAIN LOOP =====
 main_render_conn = RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         camera = Workspace.CurrentCamera
@@ -2455,7 +2634,6 @@ main_render_conn = RunService.Heartbeat:Connect(function(dt)
         update_object_esp()
         triggerbot_step()
         
-        -- FIXED: Update hitboxes every frame
         if state.hitbox_enabled then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= player then
@@ -2469,7 +2647,6 @@ main_render_conn = RunService.Heartbeat:Connect(function(dt)
             hitbox_expanded = {}
         end
         
-        -- MM2 specific loop
         if state.mm2_auto_shoot and is_mm2 then
             local char = player.Character
             local backpack = player:FindFirstChild("Backpack")
@@ -2528,7 +2705,6 @@ loadingBarFill.Size = UDim2.new(1, 0, 1, 0)
 loadingSub.Text = "Loaded!"
 task.wait(0.5)
 
--- Fade out loading screen
 tween(loadingFrame, {BackgroundTransparency = 1}, 0.5)
 task.delay(0.5, function()
     loadingGui:Destroy()
