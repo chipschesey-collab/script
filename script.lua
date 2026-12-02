@@ -242,7 +242,7 @@ end
 
 local function play_hit_sound()
     local s = Instance.new("Sound")
-    s.SoundId = "rbxassetid://131094575"
+    s.SoundId = "rbxassetid://88129661374739"
     s.Volume = 0.6
     s.Parent = camera
     s:Play()
