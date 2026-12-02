@@ -291,9 +291,7 @@ local function can_penetrate(origin, target_pos, depth)
     if not ray then return true end
     local hit_part = ray.Instance
     if not hit_part then return true end
-    -- Check if it's a wall
     if hit_part:IsA("BasePart") and not hit_part.CanCollide then return true end
-    -- Count penetration depth
     local pen_count = 0
     local current_origin = origin
     for i = 1, depth do
@@ -327,7 +325,6 @@ local function get_silent_aim_target()
                         local to_target = (pos - origin).Unit
                         local angle = math.deg(math.acos(math.clamp(direction:Dot(to_target), -1, 1)))
                         if angle < best_angle then
-                            -- Check wall penetration
                             if can_penetrate(origin, pos, state.wall_penetration_depth) then
                                 best_angle = angle
                                 best_target = part
@@ -817,6 +814,45 @@ local function update_esp()
     end
 end
 
+-- Object ESP
+local function update_object_esp()
+    -- Clear old objects
+    for _, o in pairs(obj_esp_objs) do
+        if o.frame then o.frame:Destroy() end
+    end
+    obj_esp_objs = {}
+    
+    if not state.object_esp_enabled or state.object_name == "" then return end
+    
+    local cam = camera
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj.Name == state.object_name and obj:IsA("BasePart") then
+            local dist = (cam.CFrame.Position - obj.Position).Magnitude
+            if dist <= state.object_range then
+                local sp, onscreen = cam:WorldToViewportPoint(obj.Position)
+                if onscreen and sp.Z > 0 then
+                    local frame = make("Frame", {BackgroundTransparency = 1, Position = UDim2.new(0, sp.X, 0, sp.Y)}, draw_holder)
+                    if state.object_box then
+                        local box = make("Frame", {Size = UDim2.new(0, 50, 0, 50), Position = UDim2.new(-0.5, 0, -0.5, 0), BackgroundTransparency = 1}, frame)
+                        make("UIStroke", {Color = COL_ACCENT, Thickness = 1}, box)
+                    end
+                    if state.object_name_lbl then
+                        make("TextLabel", {Size = UDim2.new(0, 200, 0, 14), Position = UDim2.new(-0.5, 0, 0.5, 5), BackgroundTransparency = 1, Text = obj.Name, TextColor3 = COL_ACCENT, Font = Enum.Font.GothamBold, TextSize = 11}, frame)
+                    end
+                    obj_esp_objs[obj] = {frame = frame}
+                end
+            end
+        end
+    end
+end
+
+local function clear_object_esp()
+    for _, o in pairs(obj_esp_objs) do
+        if o.frame then o.frame:Destroy() end
+    end
+    obj_esp_objs = {}
+end
+
 -- ===== BUILD UI =====
 local espLeft, espRight = split_two(tabPages["ESP"])
 section(espLeft, "Player ESP", 1)
@@ -1159,13 +1195,11 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
     if state.silent_aim then
         local target = get_silent_aim_target()
         if target then
-            -- Simulate shooting at target without moving camera
             local origin = cam.CFrame.Position
             local target_pos = target.Position
             if state.bullet_tracer then
                 show_tracer(origin, target_pos)
             end
-            -- Try to find and fire weapon remotely
             local char = player.Character
             local tool = char and char:FindFirstChildOfClass("Tool")
             if tool and state.triggerbot then
@@ -1341,7 +1375,7 @@ toggle(flRight, "Return to start after fling", true, function(on) state.fling_re
 toggle(flRight, "Walkfling method", false, function(on) state.use_walkfling = on end, 3)
 button(flRight, "Stop fling", COL_DANGER, function() stop_fling() end, 4)
 
--- ===== HITBOX =====
+-- ===== HITBOX (FIXED) =====
 local hbLeft, hbRight = split_two(tabPages["Hitbox"])
 section(hbLeft, "Hitbox Expander", 1)
 local function remove_hitbox(p)
@@ -1349,7 +1383,12 @@ local function remove_hitbox(p)
 end
 toggle(hbLeft, "Enabled", false, function(on)
     state.hitbox_enabled = on
-    if not on then for p, _ in pairs(hitbox_expanded) do remove_hitbox(p) end end
+    if not on then
+        for p, hb in pairs(hitbox_expanded) do
+            if hb then hb:Destroy() end
+        end
+        hitbox_expanded = {}
+    end
 end, 2)
 local partRow = make("Frame", {Size = UDim2.new(1,0,0,34), BackgroundColor3 = COL_PANEL_ALT, LayoutOrder = 3}, hbLeft)
 corner(partRow, 5)
@@ -1359,12 +1398,22 @@ corner(hrpBtn, 4)
 local headBtn = make("TextButton", {Size = UDim2.new(0, 60, 0, 24), Position = UDim2.new(1, -75, 0.5, -12), BackgroundColor3 = state.hitbox_part == "Head" and COL_ACCENT or COL_PANEL, Text = "Head", TextColor3 = COL_TEXT, Font = Enum.Font.GothamBold, TextSize = 10, AutoButtonColor = false}, partRow)
 corner(headBtn, 4)
 hrpBtn.MouseButton1Click:Connect(function()
-    state.hitbox_part = "HumanoidRootPart"; tween(hrpBtn, {BackgroundColor3 = COL_ACCENT}, 0.15); tween(headBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
-    for p, _ in pairs(hitbox_expanded) do remove_hitbox(p) end
+    state.hitbox_part = "HumanoidRootPart"
+    tween(hrpBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
+    tween(headBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    for p, hb in pairs(hitbox_expanded) do
+        if hb then hb:Destroy() end
+    end
+    hitbox_expanded = {}
 end)
 headBtn.MouseButton1Click:Connect(function()
-    state.hitbox_part = "Head"; tween(hrpBtn, {BackgroundColor3 = COL_PANEL}, 0.15); tween(headBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
-    for p, _ in pairs(hitbox_expanded) do remove_hitbox(p) end
+    state.hitbox_part = "Head"
+    tween(hrpBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    tween(headBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
+    for p, hb in pairs(hitbox_expanded) do
+        if hb then hb:Destroy() end
+    end
+    hitbox_expanded = {}
 end)
 local lookRow = make("Frame", {Size = UDim2.new(1,0,0,34), BackgroundColor3 = COL_PANEL_ALT, LayoutOrder = 4}, hbLeft)
 corner(lookRow, 5)
@@ -1375,53 +1424,101 @@ local wireBtn = make("TextButton", {Size = UDim2.new(0, 60, 0, 24), Position = U
 corner(wireBtn, 4)
 local invBtn = make("TextButton", {Size = UDim2.new(0, 60, 0, 24), Position = UDim2.new(1, -80, 0.5, -12), BackgroundColor3 = state.hitbox_look == "Invisible" and COL_ACCENT or COL_PANEL, Text = "Invisible", TextColor3 = COL_TEXT, Font = Enum.Font.GothamBold, TextSize = 10, AutoButtonColor = false}, lookRow)
 corner(invBtn, 4)
-boxBtn.MouseButton1Click:Connect(function() state.hitbox_look = "Box"; tween(boxBtn, {BackgroundColor3 = COL_ACCENT}, 0.15); tween(wireBtn, {BackgroundColor3 = COL_PANEL}, 0.15); tween(invBtn, {BackgroundColor3 = COL_PANEL}, 0.15) end)
-wireBtn.MouseButton1Click:Connect(function() state.hitbox_look = "Wireframe"; tween(boxBtn, {BackgroundColor3 = COL_PANEL}, 0.15); tween(wireBtn, {BackgroundColor3 = COL_ACCENT}, 0.15); tween(invBtn, {BackgroundColor3 = COL_PANEL}, 0.15) end)
-invBtn.MouseButton1Click:Connect(function() state.hitbox_look = "Invisible"; tween(boxBtn, {BackgroundColor3 = COL_PANEL}, 0.15); tween(wireBtn, {BackgroundColor3 = COL_PANEL}, 0.15); tween(invBtn, {BackgroundColor3 = COL_ACCENT}, 0.15) end)
-slider(hbLeft, "Size", 1, 50, 6, function(v) state.hitbox_size = v end, 5)
-slider(hbLeft, "Transparency", 0, 1, 0.7, function(v) state.hitbox_transparency = v end, 6)
+boxBtn.MouseButton1Click:Connect(function()
+    state.hitbox_look = "Box"
+    tween(boxBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
+    tween(wireBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    tween(invBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+end)
+wireBtn.MouseButton1Click:Connect(function()
+    state.hitbox_look = "Wireframe"
+    tween(boxBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    tween(wireBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
+    tween(invBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+end)
+invBtn.MouseButton1Click:Connect(function()
+    state.hitbox_look = "Invisible"
+    tween(boxBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    tween(wireBtn, {BackgroundColor3 = COL_PANEL}, 0.15)
+    tween(invBtn, {BackgroundColor3 = COL_ACCENT}, 0.15)
+end)
+slider(hbLeft, "Size", 1, 50, 6, function(v)
+    state.hitbox_size = v
+    for p, hb in pairs(hitbox_expanded) do
+        if hb then hb.Size = Vector3.new(v, v, v) end
+    end
+end, 5)
+slider(hbLeft, "Transparency", 0, 1, 0.5, function(v)
+    state.hitbox_transparency = v
+    for p, hb in pairs(hitbox_expanded) do
+        if hb and state.hitbox_look == "Box" then hb.Transparency = v end
+    end
+end, 6)
 local function apply_hitbox_to(p)
     if not state.hitbox_enabled then
         if hitbox_expanded[p] then remove_hitbox(p) end
         return
     end
+    
     local char = p.Character
-    local hrp = char and char:FindFirstChild(state.hitbox_part)
-    if not hrp then
+    if not char then
         if hitbox_expanded[p] then remove_hitbox(p) end
         return
     end
+    
+    local part = char:FindFirstChild(state.hitbox_part)
+    if not part then
+        if hitbox_expanded[p] then remove_hitbox(p) end
+        return
+    end
+    
     if not hitbox_expanded[p] then
         local hitbox = Instance.new("Part")
         hitbox.Name = "BSS_Hitbox"
         hitbox.Size = Vector3.new(state.hitbox_size, state.hitbox_size, state.hitbox_size)
-        hitbox.CanCollide = false; hitbox.Massless = true; hitbox.Anchored = true
-        hitbox.Color = Color3.fromRGB(0, 255, 255); hitbox.Material = Enum.Material.ForceField
-        if state.hitbox_look == "Box" then hitbox.Transparency = 0.5
-        elseif state.hitbox_look == "Wireframe" then
+        hitbox.CanCollide = false
+        hitbox.Massless = true
+        hitbox.Anchored = true
+        hitbox.Color = Color3.fromRGB(0, 255, 255)
+        hitbox.Material = Enum.Material.ForceField
+        hitbox.Transparency = state.hitbox_transparency
+        
+        if state.hitbox_look == "Wireframe" then
             hitbox.Transparency = 1
-            local sel = Instance.new("SelectionBox"); sel.Adornee = hitbox; sel.Color3 = Color3.fromRGB(0, 255, 255); sel.LineThickness = 0.05; sel.Parent = hitbox
-        else hitbox.Transparency = 1 end
+            local sel = Instance.new("SelectionBox")
+            sel.Adornee = hitbox
+            sel.Color3 = Color3.fromRGB(0, 255, 255)
+            sel.LineThickness = 0.05
+            sel.Parent = hitbox
+        elseif state.hitbox_look == "Invisible" then
+            hitbox.Transparency = 1
+        end
+        
         hitbox.Parent = Workspace
         hitbox_expanded[p] = hitbox
-    else
-        local hitbox = hitbox_expanded[p]
-        hitbox.Size = Vector3.new(state.hitbox_size, state.hitbox_size, state.hitbox_size)
-        hitbox.CFrame = hrp.CFrame
-        if state.hitbox_look == "Box" then
-            hitbox.Transparency = 0.5
-            local sel = hitbox:FindFirstChildOfClass("SelectionBox")
-            if sel then sel:Destroy() end
-        elseif state.hitbox_look == "Wireframe" then
-            hitbox.Transparency = 1
-            if not hitbox:FindFirstChildOfClass("SelectionBox") then
-                local sel = Instance.new("SelectionBox"); sel.Adornee = hitbox; sel.Color3 = Color3.fromRGB(0, 255, 255); sel.LineThickness = 0.05; sel.Parent = hitbox
-            end
-        else
-            hitbox.Transparency = 1
-            local sel = hitbox:FindFirstChildOfClass("SelectionBox")
-            if sel then sel:Destroy() end
+    end
+    
+    local hitbox = hitbox_expanded[p]
+    hitbox.Size = Vector3.new(state.hitbox_size, state.hitbox_size, state.hitbox_size)
+    hitbox.CFrame = part.CFrame
+    
+    if state.hitbox_look == "Box" then
+        hitbox.Transparency = state.hitbox_transparency
+        local sel = hitbox:FindFirstChildOfClass("SelectionBox")
+        if sel then sel:Destroy() end
+    elseif state.hitbox_look == "Wireframe" then
+        hitbox.Transparency = 1
+        if not hitbox:FindFirstChildOfClass("SelectionBox") then
+            local sel = Instance.new("SelectionBox")
+            sel.Adornee = hitbox
+            sel.Color3 = Color3.fromRGB(0, 255, 255)
+            sel.LineThickness = 0.05
+            sel.Parent = hitbox
         end
+    else
+        hitbox.Transparency = 1
+        local sel = hitbox:FindFirstChildOfClass("SelectionBox")
+        if sel then sel:Destroy() end
     end
 end
 track(Players.PlayerRemoving:Connect(function(p) remove_hitbox(p) end))
@@ -1890,30 +1987,53 @@ local function start_jb_fly()
     end)
 end
 
--- ===== CONFIG =====
+-- ===== CONFIG (FIXED) =====
 local function export_config()
     local data = {}
     for k, v in pairs(state) do
-        if k ~= "saved_spots" then
-            if typeof(v) == "Color3" then
-                data[k] = {r = v.R, g = v.G, b = v.B, __color = true}
-            else
-                data[k] = v
+        if typeof(v) == "Color3" then
+            data[k] = {r = v.R, g = v.G, b = v.B, __color = true}
+        elseif k == "saved_spots" then
+            local spots = {}
+            for _, spot in ipairs(v) do
+                table.insert(spots, {
+                    name = spot.name,
+                    cf = tostring(spot.cf)
+                })
             end
+            data[k] = spots
+        else
+            data[k] = v
         end
     end
     return HttpService:JSONEncode(data)
 end
+
 local function import_config(code)
     local ok, data = pcall(function() return HttpService:JSONDecode(code) end)
     if not ok then return false end
+    
     for k, v in pairs(data) do
-        if type(v) == "table" and v.__color then
+        if k == "saved_spots" and type(v) == "table" then
+            state.saved_spots = {}
+            for _, spot in ipairs(v) do
+                local cf = parse_cframe(spot.cf)
+                if cf then
+                    table.insert(state.saved_spots, {name = spot.name, cf = cf})
+                end
+            end
+            rebuild_saved()
+        elseif type(v) == "table" and v.__color then
             state[k] = Color3.new(v.r, v.g, v.b)
         elseif state[k] ~= nil then
             state[k] = v
         end
     end
+    
+    -- Apply imported settings
+    if state.fov_enabled then camera.FieldOfView = state.fov_value end
+    update_fov_circle()
+    rebuild_saved()
     return true
 end
 
@@ -2305,7 +2425,7 @@ track(UserInputService.WindowFocusReleased:Connect(function()
     key_state.aimlock = false
 end))
 
--- ===== MAIN LOOP =====
+-- ===== MAIN LOOP (FIXED) =====
 main_render_conn = RunService.Heartbeat:Connect(function(dt)
     pcall(function()
         camera = Workspace.CurrentCamera
@@ -2316,6 +2436,7 @@ main_render_conn = RunService.Heartbeat:Connect(function(dt)
                 if p ~= player then apply_chams(p) end
             end
         end
+        
         if state.forcefield_enabled then
             for _, p in ipairs(Players:GetPlayers()) do
                 if p ~= player and p.Character then
@@ -2334,8 +2455,18 @@ main_render_conn = RunService.Heartbeat:Connect(function(dt)
         update_object_esp()
         triggerbot_step()
         
+        -- FIXED: Update hitboxes every frame
         if state.hitbox_enabled then
-            for _, p in ipairs(Players:GetPlayers()) do if p ~= player then apply_hitbox_to(p) end end
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= player then
+                    apply_hitbox_to(p)
+                end
+            end
+        else
+            for p, hb in pairs(hitbox_expanded) do
+                if hb then hb:Destroy() end
+            end
+            hitbox_expanded = {}
         end
         
         -- MM2 specific loop
