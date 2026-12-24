@@ -1,4 +1,4 @@
--- BSSToolkit v2.4 — Frost / 100% sUNC
+-- BSSToolkit v2.5 — Frost / 100% sUNC
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -141,7 +141,7 @@ local hitbox_expanded = {}
 local obj_esp_objs = {}
 local esp_objects = {}
 local hit_sound_conns = {}
-local main_render_conn, draw_holder
+local main_render_conn, draw_holder, overlayGui
 local original_lighting = {
     Brightness=Lighting.Brightness, ClockTime=Lighting.ClockTime,
     GlobalShadows=Lighting.GlobalShadows, FogEnd=Lighting.FogEnd,
@@ -149,6 +149,8 @@ local original_lighting = {
 
 local old = CoreGui:FindFirstChild("BSSToolkit")
 if old then old:Destroy() end
+local oldOverlay = CoreGui:FindFirstChild("BSSToolkitOverlay")
+if oldOverlay then oldOverlay:Destroy() end
 if _G._bss_hitboxes then
     for _, hb in pairs(_G._bss_hitboxes) do
         pcall(function() hb:Destroy() end)
@@ -226,8 +228,21 @@ local function bind_name(bind)
     return tostring(bind)
 end
 
+-- ===== OVERLAY GUI (always enabled — ESP, tracers, notifications, hitmarkers) =====
+overlayGui = make("ScreenGui", {
+    Name="BSSToolkitOverlay", ResetOnSpawn=false,
+    ZIndexBehavior=Enum.ZIndexBehavior.Sibling, IgnoreGuiInset=true,
+}, gethui())
+pcall(protect_gui, overlayGui)
+
+local notifHolder = make("Frame", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Active=false}, overlayGui)
+
+draw_holder = make("Frame", {
+    Size=UDim2.new(1,0,1,0), Position=UDim2.new(0,0,0,0),
+    BackgroundTransparency=1, Active=false, ClipsDescendants=false,
+}, overlayGui)
+
 -- ===== NOTIFICATIONS =====
-local notifHolder
 local function notify(text, color)
     if not notifHolder or not notifHolder.Parent then return end
     local f = make("Frame", {
@@ -347,14 +362,12 @@ local SKEL_R15 = {
     {"LowerTorso","RightUpperLeg"},{"RightUpperLeg","RightLowerLeg"},{"RightLowerLeg","RightFoot"},
 }
 
--- ===== UI ROOT =====
+-- ===== MAIN MENU GUI =====
 local gui = make("ScreenGui", {
     Name="BSSToolkit", ResetOnSpawn=false,
     ZIndexBehavior=Enum.ZIndexBehavior.Sibling, IgnoreGuiInset=true,
 }, gethui())
 pcall(protect_gui, gui)
-
-notifHolder = make("Frame", {Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Active=false}, gui)
 
 local shadow = make("Frame", {
     Size=UDim2.new(0,720,0,520), AnchorPoint=Vector2.new(0.5,0.5),
@@ -584,6 +597,7 @@ closeBtn.MouseButton1Click:Connect(function()
         pcall(full_cleanup)
         task.wait(0.05)
         pcall(function() gui:Destroy() end)
+        pcall(function() overlayGui:Destroy() end)
     end)
 end)
 
@@ -799,11 +813,6 @@ local function split_two(parent)
     local rs = scroll_col(right)
     return ls, rs
 end
-
-draw_holder = make("Frame", {
-    Size=UDim2.new(1,0,1,0), Position=UDim2.new(0,0,0,0),
-    BackgroundTransparency=1, Active=false, ClipsDescendants=false,
-}, gui)
 
 local fovCircle = make("Frame", {
     Size=UDim2.new(0, state.aimbot_fov*2, 0, state.aimbot_fov*2),
@@ -2885,22 +2894,24 @@ local themes = {
 local function recolor_accent(new_accent)
     local old_accent = COL.accent
     COL.accent = new_accent
-    for _, obj in ipairs(gui:GetDescendants()) do
-        pcall(function()
-            if obj:IsA("UIStroke") and obj.Color == old_accent then
-                obj.Color = new_accent
-            end
-        end)
-        pcall(function()
-            if obj:IsA("Frame") and obj.BackgroundColor3 == old_accent then
-                obj.BackgroundColor3 = new_accent
-            end
-        end)
-        pcall(function()
-            if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == old_accent then
-                obj.TextColor3 = new_accent
-            end
-        end)
+    for _, container in ipairs({gui, overlayGui}) do
+        for _, obj in ipairs(container:GetDescendants()) do
+            pcall(function()
+                if obj:IsA("UIStroke") and obj.Color == old_accent then
+                    obj.Color = new_accent
+                end
+            end)
+            pcall(function()
+                if obj:IsA("Frame") and obj.BackgroundColor3 == old_accent then
+                    obj.BackgroundColor3 = new_accent
+                end
+            end)
+            pcall(function()
+                if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == old_accent then
+                    obj.TextColor3 = new_accent
+                end
+            end)
+        end
     end
 end
 
@@ -2991,7 +3002,8 @@ UserInputService.InputBegan:Connect(function(io, gp)
         end
         return
     end
-    if gp then return end
+    -- Allow keybinds to fire when menu is hidden even if game processes input
+    if gp and gui.Enabled then return end
     if is_bind_pressed(keybinds.aimbot, io) then key_state.aimbot = true end
     if is_bind_pressed(keybinds.aimlock, io) then key_state.aimlock = true end
     if is_bind_pressed(keybinds.fling, io) then key_state.fling = true end
