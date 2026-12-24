@@ -1,6 +1,4 @@
--- BSSToolkit v2.0 — Frost / 100% sUNC
--- Single file. Execute with Frost.
-
+-- BSSToolkit v2.1 — Frost / 100% sUNC
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -12,7 +10,6 @@ local TweenService = game:GetService("TweenService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 
--- ===== sUNC COMPAT =====
 local gethui = gethui or function() return CoreGui end
 local newcclosure = newcclosure or function(f) return f end
 local hookmetamethod = hookmetamethod or function(...) return function() end end
@@ -44,16 +41,6 @@ loadingTitle.TextColor3 = Color3.fromRGB(120, 180, 255)
 loadingTitle.TextScaled = true
 loadingTitle.Font = Enum.Font.GothamBlack
 loadingTitle.Parent = loadingFrame
-
-local loadingSub = Instance.new("TextLabel")
-loadingSub.Size = UDim2.new(0, 400, 0, 24)
-loadingSub.Position = UDim2.new(0.5, -200, 0.52, -12)
-loadingSub.BackgroundTransparency = 1
-loadingSub.Text = "loading..."
-loadingSub.TextColor3 = Color3.fromRGB(120, 120, 140)
-loadingSub.TextScaled = true
-loadingSub.Font = Enum.Font.Gotham
-loadingSub.Parent = loadingFrame
 
 local loadingBar = Instance.new("Frame")
 loadingBar.Size = UDim2.new(0, 280, 0, 3)
@@ -87,7 +74,6 @@ local COL = {
     text       = Color3.fromRGB(236, 236, 250),
     textDim    = Color3.fromRGB(132, 132, 156),
     accent     = Color3.fromRGB(120, 180, 255),
-    accentGlow = Color3.fromRGB(160, 210, 255),
     ok         = Color3.fromRGB(120, 220, 160),
     bad        = Color3.fromRGB(255, 120, 130),
     danger     = Color3.fromRGB(220, 70, 90),
@@ -110,13 +96,12 @@ local state = {
     aimbot_enabled=false, aimbot_fov=150, aimbot_smooth=0.35, aimbot_part="Head",
     aimbot_teamcheck=true, aimbot_range=500, aimbot_prediction=0.05, aimbot_snap=false,
     aimbot_visible=false, aimbot_priority="Crosshair", aimbot_mode="Camera",
-    aim_lock=false,
-    silent_aim=false, silent_aim_visible=true, silent_aim_mode="Mouse",
+    aimbot_smart=false, aim_lock=false,
+    silent_aim=false, silent_aim_visible=true,
     wall_penetration=false, wall_penetration_depth=3,
     triggerbot=false, hit_sound=false, hit_marker=false, no_recoil=false, aim_assist=false,
     aim_assist_strength=0.3,
-    bullet_tracer=false, bullet_tracer_color=Color3.fromRGB(255,200,50),
-    rapid_fire=false, rapid_fire_delay=0.1,
+    bullet_tracer=false,
     fling_return=true, use_walkfling=false,
     hitbox_enabled=false, hitbox_part="HumanoidRootPart", hitbox_look="Box",
     hitbox_size=6, hitbox_transparency=0.5,
@@ -143,17 +128,21 @@ local keybinds = {
 local key_state = {aimbot=false, fling=false, fly=false, aimlock=false}
 local fling_active, fling_target, fling_return_cf, fling_conn
 local fly_conn, fly_velocity, fly_gyro
-local spin_vel, noclip_conn, cf_speed_conn, float_conn, swim_conn
-local under_map_conn, auto_farm_conn, rapid_fire_task, loop_tp_conn
-local troll_conn, rainbow_task, rainbow_originals
-local xray_originals, chams_highlights, hitbox_expanded, obj_esp_objs
-local esp_objects, hit_sound_conns, main_render_conn, draw_holder
+local spin_conn, spin_vel, noclip_conn, cf_speed_conn, float_conn, swim_conn
+local under_map_conn, rapid_fire_task, loop_tp_conn
+local troll_conn, rainbow_task, rainbow_originals = {}, {}
+local xray_originals = {}
+local chams_highlights = {}
+local hitbox_expanded = {}
+local obj_esp_objs = {}
+local esp_objects = {}
+local hit_sound_conns = {}
+local main_render_conn, draw_holder
 local original_lighting = {
     Brightness=Lighting.Brightness, ClockTime=Lighting.ClockTime,
     GlobalShadows=Lighting.GlobalShadows, FogEnd=Lighting.FogEnd,
 }
 
--- cleanup old instances
 local old = CoreGui:FindFirstChild("BSSToolkit")
 if old then old:Destroy() end
 for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -213,7 +202,24 @@ local function parse_cframe(text)
     return nil
 end
 
--- ===== NOTIFICATION SYSTEM =====
+local function is_bind_pressed(bind, io)
+    if bind == nil then return false end
+    if typeof(bind) ~= "EnumItem" then return false end
+    if bind.EnumType == Enum.KeyCode then
+        return io.UserInputType == Enum.UserInputType.Keyboard and io.KeyCode == bind
+    elseif bind.EnumType == Enum.UserInputType then
+        return io.UserInputType == bind
+    end
+    return false
+end
+
+local function bind_name(bind)
+    if bind == nil then return "none" end
+    if typeof(bind) == "EnumItem" then return bind.Name end
+    return tostring(bind)
+end
+
+-- ===== NOTIFICATIONS =====
 local notifHolder
 local function notify(text, color)
     if not notifHolder or not notifHolder.Parent then return end
@@ -242,17 +248,14 @@ end
 local function play_hit_sound()
     local s = Instance.new("Sound")
     s.SoundId = "rbxassetid://88129661374739"
-    s.Volume = 0.6
-    s.Parent = camera
-    s:Play()
+    s.Volume = 0.6; s.Parent = camera; s:Play()
     task.delay(1, function() s:Destroy() end)
 end
 
 local function show_hitmarker()
     if not state.hit_marker or not notifHolder then return end
     local marker = make("Frame", {
-        Size = UDim2.new(0, 24, 0, 24),
-        Position = UDim2.new(0.5, -12, 0.5, -12),
+        Size = UDim2.new(0, 24, 0, 24), Position = UDim2.new(0.5, -12, 0.5, -12),
         BackgroundTransparency = 1, ZIndex = 999,
     }, notifHolder)
     for i = 1, 4 do
@@ -287,7 +290,6 @@ local function monitor_health(p)
 end
 
 -- ===== ESP OBJECTS =====
-local esp_objects = {}
 local function make_esp_for(p)
     local frame = make("Frame", {BackgroundTransparency=1, Visible=false}, draw_holder)
     local box = make("Frame", {BackgroundTransparency=1, Visible=false, AnchorPoint=Vector2.new(0.5,0.5)}, frame)
@@ -364,6 +366,42 @@ stroke(main, COL.stroke, 1.5)
 local main_scale = make("UIScale", {Scale=0.85}, main)
 tween(main_scale, {Scale=1}, 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
 
+-- Resize handle (bottom-right corner)
+local resizeHandle = make("Frame", {
+    Size=UDim2.new(0, 16, 0, 16),
+    Position=UDim2.new(1, -20, 1, -20),
+    BackgroundColor3=COL.accent,
+    BackgroundTransparency=0.5,
+    BorderSizePixel=0,
+    ZIndex=10,
+}, main)
+corner(resizeHandle, 8)
+
+local resizing, resize_start, resize_start_size = false, nil, nil
+local resizeInput = make("TextButton", {
+    Size=UDim2.new(1,0,1,0), BackgroundTransparency=1, Text="", AutoButtonColor=false,
+}, resizeHandle)
+resizeInput.MouseButton1Down:Connect(function()
+    resizing = true
+    resize_start = UserInputService:GetMouseLocation()
+    resize_start_size = main.AbsoluteSize
+end)
+UserInputService.InputEnded:Connect(function(io)
+    if io.UserInputType == Enum.UserInputType.MouseButton1 then resizing = false end
+end)
+UserInputService.InputChanged:Connect(function(io)
+    if not resizing then return end
+    if io.UserInputType == Enum.UserInputType.MouseMovement then
+        local cur = UserInputService:GetMouseLocation()
+        local dx = cur.X - resize_start.X
+        local dy = cur.Y - resize_start.Y
+        local newW = math.max(520, resize_start_size.X + dx)
+        local newH = math.max(400, resize_start_size.Y + dy)
+        main.Size = UDim2.new(0, newW, 0, newH)
+        shadow.Size = UDim2.new(0, newW, 0, newH)
+    end
+end)
+
 -- ===== SIDEBAR =====
 local sidebar = make("Frame", {
     Size=UDim2.new(0,160,1,0), BackgroundColor3=COL.sidebar,
@@ -383,13 +421,13 @@ make("Frame", {Size=UDim2.new(1,-24,0,1), Position=UDim2.new(0,12,0,52),
     BackgroundColor3=COL.stroke, BorderSizePixel=0, BackgroundTransparency=0.4}, sidebar)
 
 local navHolder = make("ScrollingFrame", {
-    Size=UDim2.new(1,-12,1,-116), Position=UDim2.new(0,6,0,64),
+    Size=UDim2.new(1,-12,1,-64), Position=UDim2.new(0,6,0,60),
     BackgroundTransparency=1, BorderSizePixel=0, ScrollBarThickness=0,
     CanvasSize=UDim2.new(0,0,0,0), AutomaticCanvasSize=Enum.AutomaticSize.Y,
 }, sidebar)
 make("UIListLayout", {Padding=UDim.new(0,4), SortOrder=Enum.SortOrder.LayoutOrder}, navHolder)
 
-local tabs = {"ESP","Teleport","Aimbot","Fling","Hitbox","Exploits","Fun","Utility","Config"}
+local tabs = {"ESP","Teleport","Aimbot","Fling","Hitbox","Exploits","Fun","Utility","Config","Info","Settings"}
 if is_mm2 then table.insert(tabs, "MM2") end
 
 local pages = {}
@@ -443,7 +481,7 @@ local topBar = make("Frame", {
 }, main)
 
 local searchBox = make("TextBox", {
-    Size=UDim2.new(0,260,0,28), Position=UDim2.new(0,0,0,4),
+    Size=UDim2.new(0,240,0,28), Position=UDim2.new(0,0,0,4),
     BackgroundColor3=COL.panel, BorderSizePixel=0,
     TextColor3=COL.text, PlaceholderText="search features...",
     PlaceholderColor3=COL.textDim, Text="", Font=Enum.Font.Gotham,
@@ -455,7 +493,7 @@ searchBox.Focused:Connect(function() tween(searchStroke, {Color=COL.accent, Tran
 searchBox.FocusLost:Connect(function() tween(searchStroke, {Color=COL.stroke, Transparency=0.3}, 0.15) end)
 
 local fpsLbl = make("TextLabel", {
-    Size=UDim2.new(0,80,1,0), Position=UDim2.new(1,-80,0,0),
+    Size=UDim2.new(0,70,1,0), Position=UDim2.new(1,-140,0,0),
     BackgroundTransparency=1, Text="FPS: --",
     TextColor3=COL.textDim, Font=Enum.Font.Code, TextSize=11,
     TextXAlignment=Enum.TextXAlignment.Right,
@@ -482,28 +520,20 @@ local function full_cleanup()
     if float_conn then float_conn:Disconnect() end
     if swim_conn then swim_conn:Disconnect() end
     if under_map_conn then under_map_conn:Disconnect() end
-    if auto_farm_conn then pcall(function() task.cancel(auto_farm_conn) end) end
+    if spin_conn then spin_conn:Disconnect() end
     if rapid_fire_task then pcall(function() task.cancel(rapid_fire_task) end) end
     if loop_tp_conn then loop_tp_conn:Disconnect() end
     if rainbow_task then pcall(function() task.cancel(rainbow_task) end) end
-    if xray_originals then
-        for obj, orig in pairs(xray_originals) do
-            if obj and obj.Parent then obj.Transparency = orig end
-        end
+    for obj, orig in pairs(xray_originals) do
+        if obj and obj.Parent then obj.Transparency = orig end
     end
-    if chams_highlights then
-        for _, hl in pairs(chams_highlights) do
-            if hl and hl.Parent then pcall(function() hl:Destroy() end) end
-        end
+    for _, hl in pairs(chams_highlights) do
+        if hl and hl.Parent then pcall(function() hl:Destroy() end) end
     end
-    if rainbow_originals then
-        for part, orig in pairs(rainbow_originals) do
-            if part and part.Parent then part.Color = orig end
-        end
+    for part, orig in pairs(rainbow_originals) do
+        if part and part.Parent then part.Color = orig end
     end
-    if hit_sound_conns then
-        for _, c in pairs(hit_sound_conns) do c:Disconnect() end
-    end
+    for _, c in pairs(hit_sound_conns) do c:Disconnect() end
     if spin_vel then spin_vel:Destroy() end
     if fly_velocity then fly_velocity:Destroy() end
     if fly_gyro then fly_gyro:Destroy() end
@@ -514,23 +544,15 @@ local function full_cleanup()
     Lighting.FogEnd = original_lighting.FogEnd
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if hum then
-        hum.AutoRotate = true; hum.PlatformStand = false; hum.WalkSpeed = 16
-    end
+    if hum then hum.AutoRotate = true; hum.PlatformStand = false; hum.WalkSpeed = 16 end
     local root = get_root()
     if root then
         root.AssemblyLinearVelocity = Vector3.zero
         root.AssemblyAngularVelocity = Vector3.zero
     end
-    if hitbox_expanded then
-        for _, hb in pairs(hitbox_expanded) do if hb then hb:Destroy() end end
-    end
-    if esp_objects then
-        for _, o in pairs(esp_objects) do if o.root then o.root:Destroy() end end
-    end
-    if obj_esp_objs then
-        for _, o in pairs(obj_esp_objs) do if o.frame then o.frame:Destroy() end end
-    end
+    for _, hb in pairs(hitbox_expanded) do if hb then hb:Destroy() end end
+    for _, o in pairs(esp_objects) do if o.root then o.root:Destroy() end end
+    for _, o in pairs(obj_esp_objs) do if o.frame then o.frame:Destroy() end end
 end
 
 closeBtn.MouseButton1Click:Connect(function()
@@ -756,7 +778,6 @@ local function split_two(parent)
     return ls, rs
 end
 
--- draw holder (ESP/tracers/fov circle)
 draw_holder = make("Frame", {
     Size=UDim2.new(1,0,1,0), Position=UDim2.new(0,0,0,0),
     BackgroundTransparency=1, Active=false, ClipsDescendants=false,
@@ -778,7 +799,6 @@ end
 update_fov_circle()
 
 -- ===== PLAYER HEALTH MONITOR =====
-hit_sound_conns = {}
 for _, p in ipairs(Players:GetPlayers()) do
     if p ~= player then monitor_health(p) end
 end
@@ -787,7 +807,7 @@ Players.PlayerAdded:Connect(monitor_health)
 -- ===== TARGET SELECTION =====
 local function is_visible(target_part)
     local origin = camera.CFrame.Position
-    local dir = (target_part.Position - origin)
+    local dir = target_part.Position - origin
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Blacklist
     params.FilterDescendantsInstances = {player.Character}
@@ -795,6 +815,31 @@ local function is_visible(target_part)
     local result = Workspace:Raycast(origin, dir, params)
     if not result then return true end
     return result.Instance:IsDescendantOf(target_part.Parent)
+end
+
+local function get_smart_part(char)
+    local parts = {
+        "Head", "UpperTorso", "Torso", "LowerTorso",
+        "LeftUpperArm", "RightUpperArm", "LeftLowerArm", "RightLowerArm",
+        "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg",
+    }
+    local cam_pos = camera.CFrame.Position
+    for _, name in ipairs(parts) do
+        local part = char:FindFirstChild(name)
+        if part then
+            local origin = cam_pos
+            local dir = part.Position - origin
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Blacklist
+            params.FilterDescendantsInstances = {player.Character, char}
+            params.IgnoreWater = true
+            local result = Workspace:Raycast(origin, dir, params)
+            if not result then
+                return part
+            end
+        end
+    end
+    return nil
 end
 
 local function score_target(p, part)
@@ -820,7 +865,12 @@ local function get_aim_target(use_fov)
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= player and not (state.aimbot_teamcheck and same_team(player, p)) and player_in_game(p) then
             local char = p.Character
-            local part = char and char:FindFirstChild(state.aimbot_part)
+            local part
+            if state.aimbot_smart and char then
+                part = get_smart_part(char)
+            else
+                part = char and char:FindFirstChild(state.aimbot_part)
+            end
             if part then
                 local dist = (part.Position - cam_pos).Magnitude
                 if dist <= state.aimbot_range then
@@ -845,10 +895,9 @@ local function get_aim_target(use_fov)
     return best
 end
 
--- ===== SILENT AIM (Mouse metatable hook) =====
+-- ===== SILENT AIM =====
 local old_index_mt
 local silent_aim_hook_installed = false
-
 local function install_silent_aim_hook()
     if silent_aim_hook_installed then return end
     local mt = getrawmetatable(game)
@@ -918,14 +967,13 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
     end
 end)
 
--- ===== TRIGGERBOT =====
 local function triggerbot_step()
     if not state.triggerbot then return end
     local m = player:GetMouse()
     if m.Target then
         local tp = Players:GetPlayerFromCharacter(m.Target.Parent)
         if not tp and m.Target.Name == "BSS_Hitbox" then
-            for p, hb in pairs(hitbox_expanded or {}) do
+            for p, hb in pairs(hitbox_expanded) do
                 if hb == m.Target then tp = p; break end
             end
         end
@@ -1012,9 +1060,10 @@ local function update_esp()
                             local sv = Vector2.new(vp.X/2, vp.Y)
                             local ev = Vector2.new(sp.X, sp.Y + h/2)
                             local dl = ev - sv
-                            o.tracer.Size = UDim2.new(0, dl.Magnitude, 0, 1)
-                            o.tracer.Position = UDim2.new(0, sv.X, 0, sv.Y)
-                            o.tracer.Rotation = math.deg(math.atan2(dl.Y, dl.X))
+                            o.tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+                            o.tracer.Position = UDim2.new(0, (sv.X + ev.X)/2, 0, (sv.Y + ev.Y)/2)
+                            o.tracer.Size = UDim2.new(0, dl.Magnitude, 0, 1.5)
+                            o.tracer.Rotation = -math.deg(math.atan2(dl.Y, dl.X))
                         else
                             o.tracer.Visible = false
                         end
@@ -1037,7 +1086,7 @@ local function update_esp()
                                             line.Visible = true
                                             line.Size = UDim2.new(0, dl.Magnitude, 0, 1)
                                             line.Position = UDim2.new(0, pa.X, 0, pa.Y)
-                                            line.Rotation = math.deg(math.atan2(dl.Y, dl.X))
+                                            line.Rotation = -math.deg(math.atan2(dl.Y, dl.X))
                                         end
                                     end
                                 end
@@ -1058,9 +1107,7 @@ local function update_esp()
 end
 
 local function update_object_esp()
-    if obj_esp_objs then
-        for _, o in pairs(obj_esp_objs) do if o.frame then o.frame:Destroy() end end
-    end
+    for _, o in pairs(obj_esp_objs) do if o.frame then o.frame:Destroy() end end
     obj_esp_objs = {}
     if not state.object_esp_enabled or state.object_name == "" then return end
     local cam = camera
@@ -1107,8 +1154,15 @@ slider(espLeft, "Red", 0, 255, 255, function(v) state.esp_color = Color3.fromRGB
 slider(espLeft, "Green", 0, 255, 80, function(v) state.esp_color = Color3.fromRGB(state.esp_color.R*255, v, state.esp_color.B*255) end, 13)
 slider(espLeft, "Blue", 0, 255, 80, function(v) state.esp_color = Color3.fromRGB(state.esp_color.R*255, state.esp_color.G*255, v) end, 14)
 section(espLeft, "Camera", 20)
-toggle(espLeft, "Enable FOV override", false, function(on) state.fov_enabled = on end, 21)
-slider(espLeft, "FOV", 30, 120, 70, function(v) state.fov_value = v end, 22)
+toggle(espLeft, "Enable FOV override", false, function(on)
+    state.fov_enabled = on
+    if not on then camera.FieldOfView = orig_fov end
+end, 21)
+slider(espLeft, "FOV", 30, 120, 70, function(v)
+    state.fov_value = v
+    if state.fov_enabled then camera.FieldOfView = v end
+end, 22)
+
 section(espRight, "Object ESP", 1)
 toggle(espRight, "Enable object ESP", false, function(on)
     state.object_esp_enabled = on
@@ -1260,18 +1314,27 @@ toggle(aimLeft, "Visible only", false, function(on) state.aimbot_visible = on en
 toggle(aimLeft, "Triggerbot", false, function(on) state.triggerbot = on end, 9)
 toggle(aimLeft, "Instant snap", false, function(on) state.aimbot_snap = on end, 10)
 
-section(aimLeft, "Target part", 11)
+section(aimLeft, "Smart Placement", 11)
+toggle(aimLeft, "Aim at visible part", false, function(on) state.aimbot_smart = on end, 12)
+make("TextLabel", {
+    Size=UDim2.new(1,0,0,20), BackgroundTransparency=1,
+    Text="Aims at head/torso if visible, else arm/leg",
+    TextColor3=COL.textDim, Font=Enum.Font.Gotham, TextSize=10,
+    LayoutOrder=13,
+}, aimLeft)
+
+section(aimLeft, "Target part", 14)
 local headBtn = make("TextButton", {
     Size=UDim2.new(0.5,-4,0,30), BackgroundColor3=COL.accent,
     BorderSizePixel=0, Text="Head", TextColor3=COL.text,
-    Font=Enum.Font.GothamBold, TextSize=11, LayoutOrder=12, AutoButtonColor=false,
+    Font=Enum.Font.GothamBold, TextSize=11, LayoutOrder=15, AutoButtonColor=false,
 }, aimLeft)
 corner(headBtn, 5)
 local hrpBtn = make("TextButton", {
     Size=UDim2.new(0.5,-4,0,30), Position=UDim2.new(0.5,4,0,0),
     BackgroundColor3=COL.panelAlt, BorderSizePixel=0, Text="HumanoidRootPart",
     TextColor3=COL.text, Font=Enum.Font.GothamBold, TextSize=11,
-    LayoutOrder=12, AutoButtonColor=false,
+    LayoutOrder=15, AutoButtonColor=false,
 }, aimLeft)
 corner(hrpBtn, 5)
 
@@ -1283,8 +1346,8 @@ end
 headBtn.MouseButton1Click:Connect(function() set_part("Head") end)
 hrpBtn.MouseButton1Click:Connect(function() set_part("HumanoidRootPart") end)
 
-section(aimLeft, "Priority", 13)
-local prioRow = make("Frame", {Size=UDim2.new(1,0,0,30), BackgroundTransparency=1, LayoutOrder=14}, aimLeft)
+section(aimLeft, "Priority", 16)
+local prioRow = make("Frame", {Size=UDim2.new(1,0,0,30), BackgroundTransparency=1, LayoutOrder=17}, aimLeft)
 make("UIListLayout", {FillDirection=Enum.FillDirection.Horizontal, Padding=UDim.new(0,4), SortOrder=Enum.SortOrder.LayoutOrder}, prioRow)
 local prioButtons = {}
 for i, name in ipairs({"Crosshair", "Distance", "Health"}) do
@@ -1303,8 +1366,8 @@ for i, name in ipairs({"Crosshair", "Distance", "Health"}) do
     end)
 end
 
-section(aimLeft, "Aim Mode", 15)
-local modeRow = make("Frame", {Size=UDim2.new(1,0,0,30), BackgroundTransparency=1, LayoutOrder=16}, aimLeft)
+section(aimLeft, "Aim Mode", 18)
+local modeRow = make("Frame", {Size=UDim2.new(1,0,0,30), BackgroundTransparency=1, LayoutOrder=19}, aimLeft)
 make("UIListLayout", {FillDirection=Enum.FillDirection.Horizontal, Padding=UDim.new(0,4), SortOrder=Enum.SortOrder.LayoutOrder}, modeRow)
 local aimModeButtons = {}
 for i, name in ipairs({"Camera", "Mouse"}) do
@@ -1330,29 +1393,6 @@ toggle(aimLeft, "Aim Assist", false, function(on) state.aim_assist = on end, 23)
 slider(aimLeft, "Aim Assist Strength", 0.1, 1, 0.3, function(v) state.aim_assist_strength = v end, 24)
 toggle(aimLeft, "Bullet Tracers", false, function(on) state.bullet_tracer = on end, 25)
 
-section(aimLeft, "Rapid Fire", 30)
-toggle(aimLeft, "Rapid Fire (Remote)", false, function(on)
-    state.rapid_fire = on
-    if on and not rapid_fire_task then
-        rapid_fire_task = task.spawn(function()
-            local remotes = ReplicatedStorage:WaitForChild("Remotes", 5)
-            local replication = remotes and remotes:WaitForChild("Replication", 5)
-            local fighter = replication and replication:WaitForChild("Fighter", 5)
-            local shoot_remote = fighter and fighter:WaitForChild("UseItem", 5)
-            while state.rapid_fire do
-                task.wait(state.rapid_fire_delay)
-                local char = player.Character
-                local tool = char and char:FindFirstChildOfClass("Tool")
-                if tool and shoot_remote then
-                    pcall(function() shoot_remote:FireServer(tool) end)
-                end
-            end
-            rapid_fire_task = nil
-        end)
-    end
-end, 31)
-slider(aimLeft, "Rapid Fire Delay", 0.01, 0.5, 0.1, function(v) state.rapid_fire_delay = v end, 32)
-
 section(aimRight, "Silent Aim", 1)
 toggle(aimRight, "Enable Silent Aim", false, function(on)
     state.silent_aim = on
@@ -1364,51 +1404,81 @@ toggle(aimRight, "Wall Penetration", false, function(on) state.wall_penetration 
 slider(aimRight, "Penetration Depth", 1, 5, 3, function(v) state.wall_penetration_depth = math.floor(v) end, 5)
 
 section(aimRight, "Keybinds", 10)
-local keybindLabel2 = make("TextLabel", {
-    Size=UDim2.new(1,0,0,20), BackgroundTransparency=1,
-    Text="", TextColor3=COL.textDim, Font=Enum.Font.Code,
-    TextSize=11, LayoutOrder=11,
-}, aimRight)
-
-local function key_name(code)
-    return code.Name
-end
-
+local keybind_displays = {}
 local function update_keybind_label()
-    keybindLabel2.Text = "aim:" .. key_name(keybinds.aimbot)
-        .. "  fling:" .. key_name(keybinds.fling)
-        .. "  fly:" .. key_name(keybinds.fly)
-        .. "  lock:" .. key_name(keybinds.aimlock)
+    for slot, info in pairs(keybind_displays) do
+        info.button.Text = bind_name(keybinds[slot])
+    end
 end
 
-local function keybind_button(parent, label, slot, order)
-    local b = make("TextButton", {
+local function keybind_row(parent, label, slot, order)
+    local row = make("Frame", {
         Size=UDim2.new(1,0,0,30), BackgroundColor3=COL.panelAlt,
-        BorderSizePixel=0, Text=label .. ":  " .. key_name(keybinds[slot]),
-        TextColor3=COL.text, Font=Enum.Font.Gotham, TextSize=12,
-        LayoutOrder=order or 0, AutoButtonColor=false,
+        BorderSizePixel=0, LayoutOrder=order or 0,
     }, parent)
-    corner(b, 5)
+    corner(row, 5)
+    make("TextLabel", {
+        Size=UDim2.new(0,110,1,0), Position=UDim2.new(0,10,0,0),
+        BackgroundTransparency=1, Text=label,
+        TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
+        Font=Enum.Font.Gotham, TextSize=12,
+    }, row)
+    local b = make("TextButton", {
+        Size=UDim2.new(1,-164,0,22), Position=UDim2.new(1,-156,0,4),
+        BackgroundColor3=COL.panel, BorderSizePixel=0,
+        Text=bind_name(keybinds[slot]), TextColor3=COL.text,
+        Font=Enum.Font.GothamBold, TextSize=12, AutoButtonColor=false,
+    }, row)
+    corner(b, 4)
+    local xBtn = make("TextButton", {
+        Size=UDim2.new(0,22,0,22), Position=UDim2.new(1,-26,0,4),
+        BackgroundColor3=COL.danger, BorderSizePixel=0,
+        Text="×", TextColor3=Color3.fromRGB(255,220,220),
+        Font=Enum.Font.GothamBold, TextSize=14, AutoButtonColor=false,
+    }, row)
+    corner(xBtn, 4)
+
     b.MouseButton1Click:Connect(function()
-        b.Text = label .. ":  ..."
+        b.Text = "..."
         local conn
         conn = UserInputService.InputBegan:Connect(function(io, gp)
             if gp then return end
             if io.UserInputType == Enum.UserInputType.Keyboard then
+                if io.KeyCode == Enum.KeyCode.Escape then
+                    b.Text = bind_name(keybinds[slot])
+                    conn:Disconnect()
+                    return
+                end
+                if io.KeyCode == Enum.KeyCode.CapsLock then return end
                 keybinds[slot] = io.KeyCode
-                b.Text = label .. ":  " .. io.KeyCode.Name
-                conn:Disconnect()
-                update_keybind_label()
+            elseif io.UserInputType == Enum.UserInputType.MouseButton1
+                or io.UserInputType == Enum.UserInputType.MouseButton2
+                or io.UserInputType == Enum.UserInputType.MouseButton3 then
+                keybinds[slot] = io.UserInputType
+            else
+                return
             end
+            b.Text = bind_name(keybinds[slot])
+            conn:Disconnect()
+            update_keybind_label()
         end)
     end)
-    return b
+
+    xBtn.MouseButton1Click:Connect(function()
+        keybinds[slot] = nil
+        b.Text = "none"
+        update_keybind_label()
+    end)
+
+    keybind_displays[slot] = {button=b, x=xBtn, label=row:FindFirstChildOfClass("TextLabel")}
+    return row
 end
-keybind_button(aimRight, "Aimbot hold", "aimbot", 12)
-keybind_button(aimRight, "Fling hold", "fling", 13)
-keybind_button(aimRight, "Fly toggle", "fly", 14)
-keybind_button(aimRight, "Aim Lock", "aimlock", 15)
-keybind_button(aimRight, "Hide GUI", "hide", 16)
+
+keybind_row(aimRight, "Aimbot hold", "aimbot", 11)
+keybind_row(aimRight, "Fling hold", "fling", 12)
+keybind_row(aimRight, "Fly toggle", "fly", 13)
+keybind_row(aimRight, "Aim Lock", "aimlock", 14)
+keybind_row(aimRight, "Hide GUI", "hide", 15)
 update_keybind_label()
 
 section(aimRight, "Object aimbot", 20)
@@ -1431,11 +1501,17 @@ make("UIListLayout", {Padding=UDim.new(0,4), SortOrder=Enum.SortOrder.LayoutOrde
 local function stop_fling()
     if fling_conn then fling_conn:Disconnect(); fling_conn = nil end
     if _G._bss_fling_weld then pcall(function() _G._bss_fling_weld:Destroy() end); _G._bss_fling_weld = nil end
+    if _G._bss_fling_bav1 then pcall(function() _G._bss_fling_bav1:Destroy() end); _G._bss_fling_bav1 = nil end
+    if _G._bss_fling_bav2 then pcall(function() _G._bss_fling_bav2:Destroy() end); _G._bss_fling_bav2 = nil end
+    if _G._bss_fling_bv then pcall(function() _G._bss_fling_bv:Destroy() end); _G._bss_fling_bv = nil end
     fling_active = false
     local root = get_root()
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
     if hum then hum.PlatformStand = false end
     if state.fling_return and fling_return_cf then
         local r2 = get_root()
@@ -1448,32 +1524,64 @@ local function start_fling(target_player)
     if fling_active then stop_fling() end
     local root = get_root()
     local target_root = get_root(target_player)
-    local char = player.Character
-    local hum = char and char:FindFirstChildOfClass("Humanoid")
-    if not root or not target_root or not hum then return end
+    if not root or not target_root then return end
     fling_target = target_player
     fling_return_cf = root.CFrame
     fling_active = true
+
     pcall(function() target_root:SetNetworkOwner(player) end)
-    root.CFrame = target_root.CFrame * CFrame.new(0,0,2)
-    task.wait(0.15)
-    if state.use_walkfling then hum.PlatformStand = true end
+
+    root.CFrame = target_root.CFrame
+
     local weld = Instance.new("WeldConstraint")
-    weld.Part0 = target_root; weld.Part1 = root; weld.Parent = target_root
+    weld.Part0 = root
+    weld.Part1 = target_root
+    weld.Parent = root
     _G._bss_fling_weld = weld
-    local t = 0
-    fling_conn = RunService.Heartbeat:Connect(function(dt)
-        t = t + dt
-        local r, tr = get_root(), get_root(target_player)
-        if not r or not tr or not fling_active then stop_fling(); return end
-        if state.use_walkfling then
-            r.AssemblyLinearVelocity = tr.CFrame.LookVector * 1000000
-            r.AssemblyAngularVelocity = Vector3.new(0, 50000, 0)
-        else
-            r.CFrame = tr.CFrame * CFrame.Angles(0, t * 2000, 0)
-        end
+
+    local bav1 = Instance.new("BodyAngularVelocity")
+    bav1.AngularVelocity = Vector3.new(100000, 100000, 100000)
+    bav1.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    bav1.Parent = root
+    _G._bss_fling_bav1 = bav1
+
+    local bav2 = Instance.new("BodyAngularVelocity")
+    bav2.AngularVelocity = Vector3.new(100000, 100000, 100000)
+    bav2.MaxTorque = Vector3.new(math.huge, math.huge, math.huge)
+    bav2.Parent = target_root
+    _G._bss_fling_bav2 = bav2
+
+    local bv = Instance.new("BodyVelocity")
+    bv.Velocity = Vector3.new(0, 500, 0)
+    bv.MaxForce = Vector3.new(math.huge, math.huge, math.huge)
+    bv.Parent = root
+    _G._bss_fling_bv = bv
+
+    fling_conn = RunService.Heartbeat:Connect(function()
+        if not fling_active then stop_fling(); return end
+        local r = get_root()
+        local tr = get_root(target_player)
+        if not r or not tr then stop_fling(); return end
+        bav1.AngularVelocity = Vector3.new(
+            math.random(-100000, 100000),
+            math.random(-100000, 100000),
+            math.random(-100000, 100000)
+        )
+        bav2.AngularVelocity = Vector3.new(
+            math.random(-100000, 100000),
+            math.random(-100000, 100000),
+            math.random(-100000, 100000)
+        )
+        r.AssemblyLinearVelocity = Vector3.new(
+            math.random(-1000, 1000),
+            math.random(-1000, 1000),
+            math.random(-1000, 1000)
+        )
     end)
-    task.delay(2.5, function() if fling_active and fling_target == target_player then stop_fling() end end)
+
+    task.delay(2.5, function()
+        if fling_active and fling_target == target_player then stop_fling() end
+    end)
 end
 
 local function refresh_fling_list()
@@ -1492,8 +1600,7 @@ refresh_fling_list()
 
 section(flRight, "Options", 1)
 toggle(flRight, "Return to start", true, function(on) state.fling_return = on end, 2)
-toggle(flRight, "Walkfling method", false, function(on) state.use_walkfling = on end, 3)
-button(flRight, "Stop Fling", COL.danger, function() stop_fling() end, 4)
+button(flRight, "Stop Fling", COL.danger, function() stop_fling() end, 3)
 
 -- ===== HITBOX TAB =====
 local hbLeft, hbRight = split_two(pages["Hitbox"])
@@ -1599,7 +1706,7 @@ local function apply_hitbox_to(p)
         hitbox.Massless = true
         hitbox.Anchored = true
         hitbox.Color = Color3.fromRGB(0, 255, 255)
-        hitbox.Material = Enum.Material.ForceField
+        hitbox.Material = Enum.Material.Neon
         hitbox.Transparency = state.hitbox_transparency
         if state.hitbox_look == "Wireframe" then
             hitbox.Transparency = 1
@@ -1708,7 +1815,9 @@ toggle(exLeft, "X-Ray (Wall Transparency)", false, function(on)
         for _, obj in ipairs(Workspace:GetDescendants()) do
             if obj:IsA("BasePart") and not char_parts[obj] then
                 if not xray_originals[obj] then xray_originals[obj] = obj.Transparency end
-                obj.Transparency = 0.85
+                if xray_originals[obj] < 0.9 then
+                    obj.Transparency = 0.85
+                end
             end
         end
     else
@@ -2085,27 +2194,25 @@ toggle(uLeft, "Spinbot", false, function(on)
     state.spinbot = on
     if on then
         local char = player.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if hrp then
-            local hum = char:FindFirstChildOfClass("Humanoid")
-            if hum then hum.AutoRotate = false end
-            spin_vel = Instance.new("BodyAngularVelocity")
-            spin_vel.AngularVelocity = Vector3.new(0, state.spinbot_speed, 0)
-            spin_vel.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-            spin_vel.P = 1000
-            spin_vel.Parent = hrp
-        end
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then hum.AutoRotate = false end
+        if spin_conn then spin_conn:Disconnect() end
+        spin_conn = RunService.RenderStepped:Connect(function(dt)
+            if not state.spinbot then return end
+            local c = player.Character
+            local r = c and c:FindFirstChild("HumanoidRootPart")
+            if r then
+                r.CFrame = r.CFrame * CFrame.Angles(0, math.rad(state.spinbot_speed) * dt, 0)
+            end
+        end)
     else
-        if spin_vel then spin_vel:Destroy(); spin_vel = nil end
+        if spin_conn then spin_conn:Disconnect(); spin_conn = nil end
         local char = player.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum then hum.AutoRotate = true end
     end
 end, 4)
-slider(uLeft, "Spinbot Speed", 10, 500, 50, function(v)
-    state.spinbot_speed = v
-    if spin_vel then spin_vel.AngularVelocity = Vector3.new(0, state.spinbot_speed, 0) end
-end, 5)
+slider(uLeft, "Spinbot Speed", 10, 500, 50, function(v) state.spinbot_speed = v end, 5)
 toggle(uLeft, "Noclip", false, function(on)
     state.noclip = on
     if on then
@@ -2250,9 +2357,7 @@ toggle(uLeft, "Jailbreak fly (unsits)", false, function(on)
     if on then start_jb_fly() else stop_fly() end
 end, 25)
 toggle(uLeft, "Safe Fly (Anti-Kick)", false, function(on) state.safe_fly = on end, 26)
-toggle(uLeft, "Vehicle Noclip", false, function(on)
-    state.vehicle_noclip = on
-end, 27)
+toggle(uLeft, "Vehicle Noclip", false, function(on) state.vehicle_noclip = on end, 27)
 
 section(uRight, "Misc", 1)
 toggle(uRight, "Anti-AFK", false, function(on)
@@ -2325,6 +2430,15 @@ local function export_config()
             data[k] = v
         end
     end
+    data.__keybinds = {}
+    for slot, bind in pairs(keybinds) do
+        if typeof(bind) == "EnumItem" then
+            data.__keybinds[slot] = {
+                type = bind.EnumType == Enum.KeyCode and "key" or "mouse",
+                name = bind.Name,
+            }
+        end
+    end
     return HttpService:JSONEncode(data)
 end
 
@@ -2349,16 +2463,15 @@ local function refresh_all_ui()
         elseif text == "Visible only" and t.parent == aimLeft then key = "aimbot_visible"
         elseif text == "Triggerbot" then key = "triggerbot"
         elseif text == "Instant snap" then key = "aimbot_snap"
+        elseif text == "Aim at visible part" then key = "aimbot_smart"
         elseif text == "Enable Silent Aim" then key = "silent_aim"
         elseif text == "Visible only" and t.parent == aimRight then key = "silent_aim_visible"
         elseif text == "Wall Penetration" then key = "wall_penetration"
         elseif text == "Hit Markers" then key = "hit_marker"
         elseif text == "No Recoil" then key = "no_recoil"
         elseif text == "Aim Assist" then key = "aim_assist"
-        elseif text == "Rapid Fire (Remote)" then key = "rapid_fire"
         elseif text == "Enable object aimbot" then key = "object_aimbot_enabled"
         elseif text == "Return to start" then key = "fling_return"
-        elseif text == "Walkfling method" then key = "use_walkfling"
         elseif text == "Enabled" and t.parent == hbLeft then key = "hitbox_enabled"
         elseif text == "X-Ray (Wall Transparency)" then key = "xray_enabled"
         elseif text == "Enemy Chams" then key = "chams_enabled"
@@ -2398,7 +2511,6 @@ local function refresh_all_ui()
         elseif text == "Prediction" then val = state.aimbot_prediction
         elseif text == "Penetration Depth" then val = state.wall_penetration_depth
         elseif text == "Aim Assist Strength" then val = state.aim_assist_strength
-        elseif text == "Rapid Fire Delay" then val = state.rapid_fire_delay
         elseif text == "Size" then val = state.hitbox_size
         elseif text == "Transparency" then val = state.hitbox_transparency
         elseif text == "WalkSpeed" then val = state.walkspeed
@@ -2422,6 +2534,14 @@ local function import_config(code)
             for _, spot in ipairs(v) do
                 local cf = parse_cframe(spot.cf)
                 if cf then table.insert(state.saved_spots, {name=spot.name, cf=cf}) end
+            end
+        elseif k == "__keybinds" and type(v) == "table" then
+            for slot, info in pairs(v) do
+                if info.type == "mouse" then
+                    keybinds[slot] = Enum.UserInputType[info.name]
+                else
+                    keybinds[slot] = Enum.KeyCode[info.name]
+                end
             end
         elseif type(v) == "table" and v.__color then
             state[k] = Color3.new(v.r, v.g, v.b)
@@ -2452,28 +2572,249 @@ button(cScroll, "Copy to Clipboard", COL.panelAlt, function()
     if setclipboard then setclipboard(configBox.Text); notify("copied", COL.ok) end
 end, 5)
 
+-- ===== INFO TAB =====
+local infoScroll = scroll_col(pages["Info"])
+section(infoScroll, "Credits", 1)
+
+local card = make("Frame", {
+    Size=UDim2.new(1,0,0,120), BackgroundColor3=COL.panelAlt,
+    BorderSizePixel=0, LayoutOrder=2,
+}, infoScroll)
+corner(card, 8)
+
+local avatar = make("ImageLabel", {
+    Size=UDim2.new(0,96,0,96), Position=UDim2.new(0,12,0.5,-48),
+    BackgroundColor3=COL.panel, BorderSizePixel=0,
+    Image="", ScaleType=Enum.ScaleType.Crop,
+}, card)
+corner(avatar, 48)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-120,0,32), Position=UDim2.new(0,120,0,16),
+    BackgroundTransparency=1, Text=player.DisplayName,
+    TextColor3=COL.text, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.GothamBold, TextSize=20,
+}, card)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-120,0,20), Position=UDim2.new(0,120,0,50),
+    BackgroundTransparency=1, Text="@" .. player.Name,
+    TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.Gotham, TextSize=13,
+}, card)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-120,0,20), Position=UDim2.new(0,120,0,74),
+    BackgroundTransparency=1, Text="Made by @x6jof",
+    TextColor3=COL.accent, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.GothamBold, TextSize=13,
+}, card)
+
+task.spawn(function()
+    local ok, url = pcall(function()
+        return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size420x420)
+    end)
+    if ok and url then
+        avatar.Image = url
+    end
+end)
+
+section(infoScroll, "About", 3)
+local aboutCard = make("Frame", {
+    Size=UDim2.new(1,0,0,110), BackgroundColor3=COL.panelAlt,
+    BorderSizePixel=0, LayoutOrder=4,
+}, infoScroll)
+corner(aboutCard, 8)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-24,0,24), Position=UDim2.new(0,12,0,12),
+    BackgroundTransparency=1, Text="BSSToolkit",
+    TextColor3=COL.accent, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.GothamBold, TextSize=15,
+}, aboutCard)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-24,0,18), Position=UDim2.new(0,12,0,38),
+    BackgroundTransparency=1, Text="Roblox gaming utility — Frost executor",
+    TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.Gotham, TextSize=11,
+}, aboutCard)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-24,0,18), Position=UDim2.new(0,12,0,58),
+    BackgroundTransparency=1, Text="Author: @x6jof",
+    TextColor3=COL.text, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.Gotham, TextSize=12,
+}, aboutCard)
+
+make("TextLabel", {
+    Size=UDim2.new(1,-24,0,18), Position=UDim2.new(0,12,0,80),
+    BackgroundTransparency=1, Text="Keybind: RShift hides menu",
+    TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
+    Font=Enum.Font.Gotham, TextSize=11,
+}, aboutCard)
+
+-- ===== SETTINGS TAB =====
+local settingsScroll = scroll_col(pages["Settings"])
+section(settingsScroll, "Panic", 1)
+
+button(settingsScroll, "PANIC — Disable Everything", COL.danger, function()
+    state.esp_enabled = false
+    state.aimbot_enabled = false
+    state.silent_aim = false
+    state.triggerbot = false
+    state.aim_assist = false
+    state.aim_lock = false
+    state.bullet_tracer = false
+    state.no_recoil = false
+    state.hitbox_enabled = false
+    state.xray_enabled = false
+    state.chams_enabled = false
+    state.rainbow_enabled = false
+    state.forcefield_enabled = false
+    state.noclip = false
+    state.spinbot = false
+    state.fly_enabled = false
+    state.cf_speed = false
+    state.float = false
+    state.swim = false
+    state.inf_jump = false
+    state.under_map = false
+    state.fling_active = false
+    state.fov_enabled = false
+
+    if noclip_conn then noclip_conn:Disconnect(); noclip_conn = nil end
+    if cf_speed_conn then cf_speed_conn:Disconnect(); cf_speed_conn = nil end
+    if float_conn then float_conn:Disconnect(); float_conn = nil end
+    if swim_conn then swim_conn:Disconnect(); swim_conn = nil end
+    if spin_conn then spin_conn:Disconnect(); spin_conn = nil end
+    if spin_vel then spin_vel:Destroy(); spin_vel = nil end
+    if fly_conn then fly_conn:Disconnect(); fly_conn = nil end
+    if fly_velocity then fly_velocity:Destroy(); fly_velocity = nil end
+    if fly_gyro then fly_gyro:Destroy(); fly_gyro = nil end
+    if under_map_conn then under_map_conn:Disconnect(); under_map_conn = nil end
+    if fling_conn then fling_conn:Disconnect(); fling_conn = nil end
+    if _G._bss_fling_weld then pcall(function() _G._bss_fling_weld:Destroy() end); _G._bss_fling_weld = nil end
+    if _G._bss_fling_bav1 then pcall(function() _G._bss_fling_bav1:Destroy() end); _G._bss_fling_bav1 = nil end
+    if _G._bss_fling_bav2 then pcall(function() _G._bss_fling_bav2:Destroy() end); _G._bss_fling_bav2 = nil end
+    if _G._bss_fling_bv then pcall(function() _G._bss_fling_bv:Destroy() end); _G._bss_fling_bv = nil end
+    if _G._bss_inf_jump then _G._bss_inf_jump:Disconnect(); _G._bss_inf_jump = nil end
+    if _G._bss_afk then _G._bss_afk:Disconnect(); _G._bss_afk = nil end
+    if rainbow_task then pcall(function() task.cancel(rainbow_task) end); rainbow_task = nil end
+
+    for obj, orig in pairs(xray_originals) do
+        if obj and obj.Parent then obj.Transparency = orig end
+    end
+    xray_originals = {}
+
+    for _, hl in pairs(chams_highlights) do
+        if hl and hl.Parent then pcall(function() hl:Destroy() end) end
+    end
+    chams_highlights = {}
+
+    for _, hb in pairs(hitbox_expanded) do
+        if hb then hb:Destroy() end
+    end
+    hitbox_expanded = {}
+
+    for part, orig in pairs(rainbow_originals) do
+        if part and part.Parent then part.Color = orig end
+    end
+    rainbow_originals = {}
+
+    camera.FieldOfView = orig_fov
+
+    Lighting.Brightness = original_lighting.Brightness
+    Lighting.ClockTime = original_lighting.ClockTime
+    Lighting.GlobalShadows = original_lighting.GlobalShadows
+    Lighting.FogEnd = original_lighting.FogEnd
+
+    local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+    if hum then
+        hum.AutoRotate = true
+        hum.PlatformStand = false
+    end
+    local root = get_root()
+    if root then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+
+    for _, t in ipairs(toggle_instances) do
+        t.set_state(false)
+    end
+
+    notify("PANIC — all features off", COL.ok)
+end, 2)
+
+section(settingsScroll, "UI Theme", 3)
+local themes = {
+    {name="Blue", accent=Color3.fromRGB(120,180,255)},
+    {name="Purple", accent=Color3.fromRGB(180,120,255)},
+    {name="Green", accent=Color3.fromRGB(120,255,160)},
+    {name="Red", accent=Color3.fromRGB(255,120,120)},
+    {name="Orange", accent=Color3.fromRGB(255,160,120)},
+    {name="Cyan", accent=Color3.fromRGB(120,255,255)},
+    {name="Pink", accent=Color3.fromRGB(255,120,200)},
+}
+
+local function recolor_accent(new_accent)
+    local old_accent = COL.accent
+    COL.accent = new_accent
+    for _, obj in ipairs(gui:GetDescendants()) do
+        pcall(function()
+            if obj:IsA("UIStroke") and obj.Color == old_accent then
+                obj.Color = new_accent
+            end
+        end)
+        pcall(function()
+            if obj:IsA("Frame") and obj.BackgroundColor3 == old_accent then
+                obj.BackgroundColor3 = new_accent
+            end
+        end)
+        pcall(function()
+            if (obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox")) and obj.TextColor3 == old_accent then
+                obj.TextColor3 = new_accent
+            end
+        end)
+    end
+end
+
+for i, theme in ipairs(themes) do
+    button(settingsScroll, theme.name, theme.accent, function()
+        recolor_accent(theme.accent)
+        notify("theme: " .. theme.name, COL.ok)
+    end, 4 + i)
+end
+
+section(settingsScroll, "Keybind Help", 12)
+make("TextLabel", {
+    Size=UDim2.new(1,0,0,44), BackgroundTransparency=1,
+    Text="Bind keybinds from Aimbot tab.\nClick bind button, press any key or mouse button.\nEscape cancels binding. X button clears bind.",
+    TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
+    TextWrapped=true, Font=Enum.Font.Gotham, TextSize=11, LayoutOrder=13,
+}, settingsScroll)
+
 -- ===== KEYBIND HANDLER =====
 UserInputService.InputBegan:Connect(function(io, gp)
-    if gp then return end
-    if io.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    if io.KeyCode == keybinds.hide then
+    if is_bind_pressed(keybinds.hide, io) then
         gui.Enabled = not gui.Enabled
         return
     end
-    if io.KeyCode == keybinds.aimbot then key_state.aimbot = true end
-    if io.KeyCode == keybinds.aimlock then key_state.aimlock = true end
-    if io.KeyCode == keybinds.fling then key_state.fling = true; key_state.aimlock = false end
-    if io.KeyCode == keybinds.fly then
+    if gp then return end
+    if is_bind_pressed(keybinds.aimbot, io) then key_state.aimbot = true end
+    if is_bind_pressed(keybinds.aimlock, io) then key_state.aimlock = true end
+    if is_bind_pressed(keybinds.fling, io) then key_state.fling = true end
+    if is_bind_pressed(keybinds.fly, io) then
         state.fly_enabled = not state.fly_enabled
         if state.fly_enabled then start_fly(false) else stop_fly() end
     end
 end)
 
 UserInputService.InputEnded:Connect(function(io)
-    if io.UserInputType ~= Enum.UserInputType.Keyboard then return end
-    if io.KeyCode == keybinds.aimbot then key_state.aimbot = false end
-    if io.KeyCode == keybinds.aimlock then key_state.aimlock = false end
-    if io.KeyCode == keybinds.fling then key_state.fling = false end
+    if is_bind_pressed(keybinds.aimbot, io) then key_state.aimbot = false end
+    if is_bind_pressed(keybinds.aimlock, io) then key_state.aimlock = false end
+    if is_bind_pressed(keybinds.fling, io) then key_state.fling = false end
 end)
 
 -- ===== MAIN RENDER LOOP =====
@@ -2522,7 +2863,7 @@ end)
 searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     local q = searchBox.Text:lower()
     for name, page in pairs(pages) do
-        if name == "Config" then continue end
+        if name == "Config" or name == "Info" or name == "Settings" then continue end
         for _, frame in ipairs(page:GetChildren()) do
             if frame:IsA("Frame") then
                 local s = frame:FindFirstChildOfClass("ScrollingFrame")
