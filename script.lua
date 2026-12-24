@@ -2921,6 +2921,7 @@ end
 -- ===== UNIFIED HOOK INSTALLATION =====
 -- Installed after all functions are defined.
 do
+    local mt = getrawmetatable(game)
 -- ===== HOOK INSTALLATION (lazy, fast) =====
 local _hook_installed = false
 local _uim_hook_installed = false
