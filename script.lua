@@ -933,7 +933,11 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
         end
     end
 
-    if state.aimbot_mode == "Mouse" then
+    local my_char = player.Character
+    local my_head = my_char and my_char:FindFirstChild("Head")
+    local is_fp = my_head and (camera.CFrame.Position - my_head.Position).Magnitude < 2
+
+    if state.aimbot_mode == "Mouse" or is_fp then
         local sp, onscreen = camera:WorldToViewportPoint(aim_pos)
         if onscreen then
             local vp = camera.ViewportSize
@@ -943,6 +947,9 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
         end
     else
         local cam_pos = camera.CFrame.Position
+        if is_fp and my_head then
+            cam_pos = my_head.Position
+        end
         local target_cf = CFrame.lookAt(cam_pos, aim_pos)
         if state.aimbot_snap then
             camera.CFrame = target_cf
@@ -1388,6 +1395,7 @@ toggle(aimLeft, "Bullet Tracers", false, function(on) state.bullet_tracer = on e
 section(aimRight, "Silent Aim", 1)
 toggle(aimRight, "Enable Silent Aim", false, function(on)
     state.silent_aim = on
+    if on then install_game_hook() end
     update_fov_circle()
 end, 2)
 toggle(aimRight, "Visible only", true, function(on) state.silent_aim_visible = on end, 3)
@@ -2038,12 +2046,14 @@ section(funRight, "Mask (Display Name)", 10)
 local dispBox = textbox(funRight, "fake display name...", 11, "")
 toggle(funRight, "Enable Mask", false, function(on)
     state.mask_enabled = on
+    if on then install_game_hook() end
     local char = player.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
     if hum then
         if on and dispBox.Text ~= "" then
             state.mask_display = dispBox.Text
             hum.DisplayName = state.mask_display
+            pcall(function() player.DisplayName = state.mask_display end)
             if not hum:FindFirstChild("MaskTag") then
                 local tag = Instance.new("BillboardGui")
                 tag.Name = "MaskTag"
@@ -2911,42 +2921,81 @@ end
 -- ===== UNIFIED HOOK INSTALLATION =====
 -- Installed after all functions are defined.
 do
+-- ===== HOOK INSTALLATION (lazy, fast) =====
+local _hook_installed = false
+local _uim_hook_installed = false
+local _cached_target = nil
+local _orig_index_ref = nil
+
+local function install_game_hook()
+    if _hook_installed then return end
     local mt = getrawmetatable(game)
-    if mt then
-        local orig_index = mt.__index
-        setreadonly(mt, false)
-        mt.__index = newcclosure(function(self, key)
-            -- Silent aim on Mouse reads from game code
-            if state.silent_aim and not checkcaller() then
-                if self == mouse_obj or (typeof(self) == "Instance" and self.ClassName == "Mouse") then
-                    local char = player.Character
-                    local has_tool = char and char:FindFirstChildOfClass("Tool") ~= nil
-                    if has_tool then
-                        local target = get_aim_target(true)
-                        if target then
+    if not mt then return end
+
+    -- Restore original if a previous script execution hooked it
+    if _orig_index_ref then
+        pcall(function()
+            setreadonly(mt, false)
+            mt.__index = _orig_index_ref
+            setreadonly(mt, true)
+        end)
+    end
+
+    _orig_index_ref = mt.__index
+    setreadonly(mt, false)
+    mt.__index = newcclosure(function(self, key)
+        if not checkcaller() then
+            if state.silent_aim then
+                if key == "Hit" or key == "HitPosition" or key == "Target" then
+                    if self == mouse_obj then
+                        local t = _cached_target
+                        if t and t.Parent then
                             if key == "Hit" then
-                                return CFrame.new(target.Position)
+                                return CFrame.new(t.Position)
                             elseif key == "HitPosition" then
-                                return target.Position
+                                return t.Position
                             elseif key == "Target" then
-                                return target
+                                return t
                             end
                         end
                     end
                 end
             end
-            -- Mask display name on leaderboard
             if state.mask_enabled and state.mask_display ~= "" then
-                if self == player and key == "DisplayName" then
+                if key == "DisplayName" and self == player then
                     return state.mask_display
                 end
             end
-            return orig_index(self, key)
-        end)
-        setreadonly(mt, true)
-    end
+        end
+        return _orig_index_ref(self, key)
+    end)
+    setreadonly(mt, true)
+    _hook_installed = true
 end
 
+local function install_uim_hook()
+    if _uim_hook_installed then return end
+    local mt = getrawmetatable(UserInputService)
+    if not mt then return end
+    local orig_newindex = mt.__newindex
+    if not orig_newindex then return end
+    setreadonly(mt, false)
+    mt.__newindex = newcclosure(function(self, key, value)
+        if checkcaller() then
+            return orig_newindex(self, key, value)
+        end
+        if self == UserInputService and key == "MouseBehavior" then
+            if gui and gui.Parent and gui.Enabled then
+                return
+            end
+        end
+        return orig_newindex(self, key, value)
+    end)
+    setreadonly(mt, true)
+    _uim_hook_installed = true
+end
+
+install_uim_hook()
 -- Block game from locking mouse while GUI is open
 do
     local mt = getrawmetatable(UserInputService)
@@ -3005,6 +3054,12 @@ main_render_conn = RunService.RenderStepped:Connect(function(dt)
     update_esp()
     if state.object_esp_enabled then update_object_esp() end
     triggerbot_step()
+
+    if state.silent_aim then
+        _cached_target = get_aim_target(true)
+    else
+        _cached_target = nil
+    end
 
     if state.hitbox_enabled then
         for _, p in ipairs(Players:GetPlayers()) do
