@@ -1,7 +1,5 @@
 -- BSSToolkit v2.0 — Frost / 100% sUNC
--- Rewrite: sidebar UI, proper silent aim (Mouse metatable hook),
--- camera-based aimbot (no HRP fighting), + new features.
--- Place in workspace folder, execute with Frost.
+-- Single file. Execute with Frost.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -149,7 +147,7 @@ local spin_vel, noclip_conn, cf_speed_conn, float_conn, swim_conn
 local under_map_conn, auto_farm_conn, rapid_fire_task, loop_tp_conn
 local troll_conn, rainbow_task, rainbow_originals
 local xray_originals, chams_highlights, hitbox_expanded, obj_esp_objs
-local esp_objects, hit_sound_conns, main_render_conn
+local esp_objects, hit_sound_conns, main_render_conn, draw_holder
 local original_lighting = {
     Brightness=Lighting.Brightness, ClockTime=Lighting.ClockTime,
     GlobalShadows=Lighting.GlobalShadows, FogEnd=Lighting.FogEnd,
@@ -223,7 +221,7 @@ local function notify(text, color)
         Size = UDim2.new(0, 240, 0, 32),
         BackgroundColor3 = COL.panelAlt,
         BorderSizePixel = 0,
-        Position = UDim2.new(1, -260, 0, 10),
+        Position = UDim2.new(1, 10, 0, 10),
     }, notifHolder)
     corner(f, 6)
     stroke(f, color or COL.accent, 1, 0.4)
@@ -233,7 +231,6 @@ local function notify(text, color)
         TextColor3 = COL.text, TextXAlignment = Enum.TextXAlignment.Left,
         Font = Enum.Font.Gotham, TextSize = 12,
     }, f)
-    f.Position = UDim2.new(1, 10, 0, 10)
     tween(f, {Position = UDim2.new(1, -260, 0, 10)}, 0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
     task.delay(2.4, function()
         tween(f, {Position = UDim2.new(1, 10, 0, 10)}, 0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
@@ -259,7 +256,7 @@ local function show_hitmarker()
         BackgroundTransparency = 1, ZIndex = 999,
     }, notifHolder)
     for i = 1, 4 do
-        local line = make("Frame", {
+        make("Frame", {
             Size = UDim2.new(0, 10, 0, 2),
             BackgroundColor3 = Color3.fromRGB(255, 255, 255),
             BorderSizePixel = 0,
@@ -292,7 +289,7 @@ end
 -- ===== ESP OBJECTS =====
 local esp_objects = {}
 local function make_esp_for(p)
-    local frame = make("Frame", {BackgroundTransparency=1, Visible=false}, nil)
+    local frame = make("Frame", {BackgroundTransparency=1, Visible=false}, draw_holder)
     local box = make("Frame", {BackgroundTransparency=1, Visible=false, AnchorPoint=Vector2.new(0.5,0.5)}, frame)
     local box_stroke = make("UIStroke", {Color=state.esp_color, Thickness=1}, box)
     local health_bg = make("Frame", {
@@ -382,13 +379,6 @@ local logo = make("TextLabel", {
 }, sidebar)
 make("UIStroke", {Color=COL.accent, Thickness=1, Transparency=0.7}, logo)
 
-local versionLbl = make("TextLabel", {
-    Size=UDim2.new(1,-24,0,14), Position=UDim2.new(0,12,0,30),
-    BackgroundTransparency=1, Text="v2.0  ·  Frost",
-    TextColor3=COL.textDim, TextXAlignment=Enum.TextXAlignment.Left,
-    Font=Enum.Font.Code, TextSize=10,
-}, sidebar)
-
 make("Frame", {Size=UDim2.new(1,-24,0,1), Position=UDim2.new(0,12,0,52),
     BackgroundColor3=COL.stroke, BorderSizePixel=0, BackgroundTransparency=0.4}, sidebar)
 
@@ -416,14 +406,13 @@ for i, name in ipairs(tabs) do
     make("UIPadding", {PaddingLeft=UDim.new(0,14)}, btn)
     navButtons[name] = btn
     btn.MouseEnter:Connect(function()
-        if pages[name].Visible == false then tween(btn, {BackgroundColor3=COL.panelHover}, 0.12) end
+        if not pages[name].Visible then tween(btn, {BackgroundColor3=COL.panelHover}, 0.12) end
     end)
     btn.MouseLeave:Connect(function()
-        if pages[name].Visible == false then tween(btn, {BackgroundColor3=COL.panelAlt}, 0.12) end
+        if not pages[name].Visible then tween(btn, {BackgroundColor3=COL.panelAlt}, 0.12) end
     end)
 end
 
--- content area
 local content = make("Frame", {
     Size=UDim2.new(1,-172,1,-56), Position=UDim2.new(0,166,0,44),
     BackgroundTransparency=1,
@@ -768,7 +757,7 @@ local function split_two(parent)
 end
 
 -- draw holder (ESP/tracers/fov circle)
-local draw_holder = make("Frame", {
+draw_holder = make("Frame", {
     Size=UDim2.new(1,0,1,0), Position=UDim2.new(0,0,0,0),
     BackgroundTransparency=1, Active=false, ClipsDescendants=false,
 }, gui)
@@ -789,13 +778,13 @@ end
 update_fov_circle()
 
 -- ===== PLAYER HEALTH MONITOR =====
-local hit_sound_conns = {}
+hit_sound_conns = {}
 for _, p in ipairs(Players:GetPlayers()) do
     if p ~= player then monitor_health(p) end
 end
 Players.PlayerAdded:Connect(monitor_health)
 
--- ===== TARGET SELECTION (shared by aimbot + silent aim) =====
+-- ===== TARGET SELECTION =====
 local function is_visible(target_part)
     local origin = camera.CFrame.Position
     local dir = (target_part.Position - origin)
@@ -816,7 +805,7 @@ local function score_target(p, part)
     elseif state.aimbot_priority == "Health" then
         local hum = p.Character:FindFirstChildOfClass("Humanoid")
         return hum and hum.Health or 999
-    else -- Crosshair (default)
+    else
         local sp, onscreen = camera:WorldToViewportPoint(part.Position)
         if not onscreen or sp.Z <= 0 then return math.huge end
         local vp = camera.ViewportSize
@@ -856,7 +845,7 @@ local function get_aim_target(use_fov)
     return best
 end
 
--- ===== SILENT AIM (real fix: Mouse metatable hook) =====
+-- ===== SILENT AIM (Mouse metatable hook) =====
 local old_index_mt
 local silent_aim_hook_installed = false
 
@@ -890,7 +879,7 @@ local function install_silent_aim_hook()
     silent_aim_hook_installed = true
 end
 
--- ===== AIMBOT MAIN LOOP (camera-based, no HRP fighting) =====
+-- ===== AIMBOT MAIN LOOP =====
 RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 1, function(dt)
     if not gui.Parent then return end
     if state.fov_enabled then camera.FieldOfView = state.fov_value end
@@ -910,7 +899,6 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
     end
 
     if state.aimbot_mode == "Mouse" then
-        -- Move mouse toward target's screen position (works for character-facing games like MM2)
         local sp, onscreen = camera:WorldToViewportPoint(aim_pos)
         if onscreen then
             local vp = camera.ViewportSize
@@ -919,7 +907,6 @@ RunService:BindToRenderStep("BSSToolkitAim", Enum.RenderPriority.Camera.Value + 
             mousemoverel(dx * strength, dy * strength)
         end
     else
-        -- Camera mode: rotate camera smoothly toward target
         local cam_pos = camera.CFrame.Position
         local target_cf = CFrame.lookAt(cam_pos, aim_pos)
         if state.aimbot_snap then
@@ -953,7 +940,7 @@ local function triggerbot_step()
     end
 end
 
--- ===== ESP RENDER LOOP =====
+-- ===== ESP RENDER =====
 local function update_esp()
     for p in pairs(esp_objects) do
         if not p.Parent or not p.Character then remove_esp_for(p) end
@@ -2465,7 +2452,7 @@ button(cScroll, "Copy to Clipboard", COL.panelAlt, function()
     if setclipboard then setclipboard(configBox.Text); notify("copied", COL.ok) end
 end, 5)
 
--- ===== KEYBIND HANDLER (the missing piece) =====
+-- ===== KEYBIND HANDLER =====
 UserInputService.InputBegan:Connect(function(io, gp)
     if gp then return end
     if io.UserInputType ~= Enum.UserInputType.Keyboard then return end
@@ -2497,14 +2484,12 @@ main_render_conn = RunService.RenderStepped:Connect(function(dt)
     if state.object_esp_enabled then update_object_esp() end
     triggerbot_step()
 
-    -- hitbox expander updates
     if state.hitbox_enabled then
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= player then apply_hitbox_to(p) end
         end
     end
 
-    -- aim assist (passive)
     if state.aim_assist and not key_state.aimbot and not state.aim_lock then
         local target = get_aim_target(true)
         if target then
@@ -2518,14 +2503,12 @@ main_render_conn = RunService.RenderStepped:Connect(function(dt)
         end
     end
 
-    -- no recoil
     if state.no_recoil then
         local char = player.Character
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
         if hrp then hrp.AssemblyAngularVelocity = Vector3.zero end
     end
 
-    -- fps counter
     fps_count = fps_count + 1
     local now = tick()
     if now - last_fps_time >= 1 then
@@ -2540,29 +2523,16 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     local q = searchBox.Text:lower()
     for name, page in pairs(pages) do
         if name == "Config" then continue end
-        local scroll = page:FindFirstChildOfClass("ScrollingFrame")
-        if scroll then
-            for _, child in ipairs(scroll:GetChildren()) do
-                if child:IsA("Frame") then
-                    local lbl = child:FindFirstChildOfClass("TextLabel")
-                    if lbl then
-                        local match = q == "" or lbl.Text:lower():find(q, 1, true)
-                        child.Visible = match
-                    end
-                end
-            end
-        else
-            for _, frame in ipairs(page:GetChildren()) do
-                if frame:IsA("Frame") then
-                    local s = frame:FindFirstChildOfClass("ScrollingFrame")
-                    if s then
-                        for _, child in ipairs(s:GetChildren()) do
-                            if child:IsA("Frame") then
-                                local lbl = child:FindFirstChildOfClass("TextLabel")
-                                if lbl then
-                                    local match = q == "" or lbl.Text:lower():find(q, 1, true)
-                                    child.Visible = match
-                                end
+        for _, frame in ipairs(page:GetChildren()) do
+            if frame:IsA("Frame") then
+                local s = frame:FindFirstChildOfClass("ScrollingFrame")
+                if s then
+                    for _, child in ipairs(s:GetChildren()) do
+                        if child:IsA("Frame") then
+                            local lbl = child:FindFirstChildOfClass("TextLabel")
+                            if lbl then
+                                local match = q == "" or lbl.Text:lower():find(q, 1, true)
+                                child.Visible = match
                             end
                         end
                     end
