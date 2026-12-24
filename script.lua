@@ -1,4 +1,4 @@
--- BSSToolkit v2.3 — Frost / 100% sUNC
+-- BSSToolkit v2.4 — Frost / 100% sUNC
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -64,6 +64,8 @@ task.spawn(function()
     task.wait(0.15)
     loadingGui:Destroy()
 end)
+
+task.wait(0.1)
 
 -- ===== PALETTE =====
 local COL = {
@@ -147,8 +149,11 @@ local original_lighting = {
 
 local old = CoreGui:FindFirstChild("BSSToolkit")
 if old then old:Destroy() end
-for _, obj in ipairs(Workspace:GetDescendants()) do
-    if obj.Name == "BSS_Hitbox" and obj:IsA("BasePart") then obj:Destroy() end
+if _G._bss_hitboxes then
+    for _, hb in pairs(_G._bss_hitboxes) do
+        pcall(function() hb:Destroy() end)
+    end
+    _G._bss_hitboxes = nil
 end
 
 -- ===== HELPERS =====
@@ -1716,6 +1721,8 @@ local function apply_hitbox_to(p)
         end
         hitbox.Parent = Workspace
         hitbox_expanded[p] = hitbox
+        if not _G._bss_hitboxes then _G._bss_hitboxes = {} end
+        _G._bss_hitboxes[#_G._bss_hitboxes + 1] = hitbox
     end
     local hitbox = hitbox_expanded[p]
     hitbox.Size = Vector3.new(state.hitbox_size, state.hitbox_size, state.hitbox_size)
@@ -1808,14 +1815,20 @@ toggle(exLeft, "X-Ray (Wall Transparency)", false, function(on)
                 end
             end
         end
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("BasePart") and not char_parts[obj] then
-                if not xray_originals[obj] then xray_originals[obj] = obj.Transparency end
-                if xray_originals[obj] < 0.9 then
-                    obj.Transparency = 0.85
+        task.spawn(function()
+            local count = 0
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                if not state.xray_enabled then break end
+                count = count + 1
+                if obj:IsA("BasePart") and not char_parts[obj] then
+                    if not xray_originals[obj] then xray_originals[obj] = obj.Transparency end
+                    if xray_originals[obj] < 0.9 then
+                        obj.Transparency = 0.85
+                    end
                 end
+                if count % 5000 == 0 then task.wait() end
             end
-        end
+        end)
     else
         for obj, orig in pairs(xray_originals) do
             if obj and obj.Parent then obj.Transparency = orig end
@@ -2916,9 +2929,8 @@ for i, theme in ipairs(themes) do
     end)
 end
 
--- ===== HOOK INSTALLATION (lazy, fast) =====
+-- ===== HOOK INSTALLATION (lazy, game metatable only) =====
 local _hook_installed = false
-local _uim_hook_installed = false
 local _cached_target = nil
 local _orig_index_ref = nil
 
@@ -2966,30 +2978,6 @@ local function install_game_hook()
     setreadonly(mt, true)
     _hook_installed = true
 end
-
-local function install_uim_hook()
-    if _uim_hook_installed then return end
-    local mt = getrawmetatable(UserInputService)
-    if not mt then return end
-    local orig_newindex = mt.__newindex
-    if not orig_newindex then return end
-    setreadonly(mt, false)
-    mt.__newindex = newcclosure(function(self, key, value)
-        if checkcaller() then
-            return orig_newindex(self, key, value)
-        end
-        if self == UserInputService and key == "MouseBehavior" then
-            if gui and gui.Parent and gui.Enabled then
-                return
-            end
-        end
-        return orig_newindex(self, key, value)
-    end)
-    setreadonly(mt, true)
-    _uim_hook_installed = true
-end
-
-install_uim_hook()
 
 -- ===== KEYBIND HANDLER =====
 UserInputService.InputBegan:Connect(function(io, gp)
